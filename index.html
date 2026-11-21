@@ -225,6 +225,9 @@
             </div>
           </div>
 
+          <label>Status</label>
+          <select id="personStatusSelect"></select>
+
           <label>Type of Help</label>
           <select id="helpTypeSelect"></select>
 
@@ -471,6 +474,7 @@
           setupAutocomplete(el('personInput'), el('personSuggestions'), function() { return state.bootstrap.roster || []; });
           renderHelpTypeOptions(data.helpTypes || []);
           populateSelectOptions(el('statusSelect'), data.statusOptions || []);
+          populateSelectOptions(el('personStatusSelect'), data.personStatusOptions || ['Contact', 'Convert', 'Worker', 'Leader', 'Multiplier'], 'Select status…');
           populateSelectOptions(el('filterType'), data.helpTypes || [], 'Any type');
           populateSelectOptions(el('filterStatus'), data.statusOptions || [], 'Any status');
 
@@ -505,6 +509,7 @@
         el('followUpDate').value = '';
         el('statusSelect').value = (state.bootstrap && state.bootstrap.statusOptions[0]) || 'Open';
         el('confidentialCheck').checked = false;
+        el('personStatusSelect').value = '';
       }
 
       function cancelEdit() { resetForm(); }
@@ -514,6 +519,7 @@
           helper: getPersonValue('helper'),
           personHelped: getPersonValue('person'),
           activityDate: el('activityDate').value,
+          personStatus: el('personStatusSelect').value,
           helpTypes: getSelectedHelpType(),
           topic: el('topicInput').value.trim(),
           summary: el('summaryInput').value.trim(),
@@ -528,6 +534,7 @@
         var payload = buildEntryPayload();
         if (!payload.helper) { showToast('Please select or enter the Helper', true); return; }
         if (!payload.personHelped) { showToast('Please select or enter the Person Helped', true); return; }
+        if (!payload.personStatus) { showToast('Please choose a Status', true); return; }
         if (!payload.activityDate) { showToast('Please choose the activity date', true); return; }
         if (payload.helpTypes.length === 0) { showToast('Please choose a type of help', true); return; }
         if (!payload.summary) { showToast('Please add a short summary', true); return; }
@@ -562,6 +569,7 @@
         el('personInput').value = entry.personHelped || '';
 
         el('activityDate').value = entry.activityDate;
+        el('personStatusSelect').value = entry.personStatus || '';
         setSelectedHelpType(entry.helpTypes || []);
         el('topicInput').value = entry.topic || '';
         el('summaryInput').value = entry.summary || '';
@@ -619,7 +627,7 @@
           var card = document.createElement('div');
           card.className = 'entry';
 
-          var badgesHtml = e.helpTypes.map(function(t) { return '<span class="badge">' + escHtml(t) + '</span>'; }).join('') +
+          var badgesHtml = (e.personStatus ? '<span class="badge">' + escHtml(e.personStatus) + '</span>' : '') + e.helpTypes.map(function(t) { return '<span class="badge">' + escHtml(t) + '</span>'; }).join('') +
             '<span class="badge ' + statusBadgeClass(e.status) + '">' + escHtml(e.status) + '</span>' +
             (e.confidential ? '<span class="badge lock">🔒 Confidential</span>' : '');
 
