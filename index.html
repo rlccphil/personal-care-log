@@ -142,6 +142,15 @@
       .entry-people .muted-to { font-weight: 600; color: var(--muted); }
       .entry-date { font-size: 12px; color: var(--muted); white-space: nowrap; }
       .badges { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0; }
+      .status-guide { display: none; margin-top: 10px; padding: 12px 14px; background: var(--soft); border: 1px solid #cfe0cf; border-left: 4px solid var(--accent); border-radius: 10px; font-size: 13.5px; line-height: 1.5; color: var(--text); }
+      .status-guide.show { display: block; }
+      .status-guide .sg-title { font-weight: 800; color: var(--accent-dark); font-size: 14px; }
+      .status-guide .sg-goal { margin: 2px 0 6px; color: var(--muted); font-size: 13px; }
+      .status-guide ul { margin: 6px 0 6px 18px; padding: 0; }
+      .status-guide li { margin: 3px 0; }
+      .status-guide .sg-ready { margin: 4px 0 4px 18px; font-size: 13px; color: var(--muted); }
+      .status-guide .sg-verse { margin-top: 6px; font-size: 12.5px; font-weight: 700; color: var(--accent-dark); }
+      .status-guide .sg-tip { margin-top: 6px; font-size: 12px; color: var(--muted); }
       .badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: var(--soft); color: var(--accent-dark); }
       .badge.status-open { background: #dbeafe; color: #1e40af; }
       .badge.status-followup { background: var(--warn-soft); color: var(--warn); }
@@ -227,6 +236,7 @@
 
           <label>Status</label>
           <select id="personStatusSelect"></select>
+          <div id="statusGuide" class="status-guide" aria-live="polite"></div>
 
           <label>Type of Help</label>
           <select id="helpTypeSelect"></select>
@@ -474,6 +484,7 @@
           setupAutocomplete(el('personInput'), el('personSuggestions'), function() { return state.bootstrap.roster || []; });
           renderHelpTypeOptions(data.helpTypes || []);
           populateSelectOptions(el('statusSelect'), data.statusOptions || []);
+          el('personStatusSelect').onchange = updateStatusGuide;
           populateSelectOptions(el('personStatusSelect'), data.personStatusOptions || ['Contact', 'Convert', 'Worker', 'Leader', 'Multiplier'], 'Select status…');
           populateSelectOptions(el('filterType'), data.helpTypes || [], 'Any type');
           populateSelectOptions(el('filterStatus'), data.statusOptions || [], 'Any status');
@@ -495,6 +506,88 @@
 
       // ===== SAVE / EDIT =====
 
+      var STATUS_GUIDES = {
+        'Contact': {
+          title: 'Contact',
+          goal: 'Build a genuine relationship and point this person to Christ.',
+          steps: [
+            'Build a connection: listen well, remember their story, and be consistently present.',
+            'Offer God\u2019s love in practical ways: a meal, a prayer, help in a need, a call, a visit, or a word of encouragement.',
+            'Gently find out whether the person is already a Christian.',
+            'If not, share the Gospel clearly and lead them to Christ when they are ready to respond.',
+            'If yes, invite them to RLCC if possible, or encourage them to connect with another local church.',
+            'Ask if you can pray for them, and plan your next contact soon.'
+          ],
+          verse: '1 Peter 3:15 \u2014 always be ready to give a gentle and respectful answer for the hope you have.'
+        },
+        'Convert': {
+          title: 'Convert (Christian)',
+          goal: 'Help this new or young believer belong, grow, and begin to serve.',
+          steps: [
+            'Invite them to join RLCC by attending the Vision Seminar.',
+            'Invite them to join a Community or Circle as soon as possible, because faith grows best in relationship.',
+            'Encourage them to pursue equipping through the Learning Hub.',
+            'Care for them on a regular basis: ask how they are growing in the Word, prayer, and fellowship.',
+            'Help them if they are struggling, and pray with them.',
+            'Encourage them to discover their ministry calling.',
+            'Help them get involved in ministry as soon as possible.'
+          ],
+          verse: 'Colossians 2:6-7 \u2014 continue to live in Christ, rooted and built up in him.'
+        },
+        'Worker': {
+          title: 'Worker',
+          goal: 'Strengthen a faithful servant and prepare the next step when they are ready.',
+          steps: [
+            'Thank them and encourage them to be faithful in their ministry.',
+            'Encourage them to value both relationships and tasks, not just getting things done.',
+            'Check on their soul as well as their service, and watch for weariness.',
+            'Challenge them to pursue leadership training when they are ready.'
+          ],
+          ready: ['Rooted', 'Equipped', 'Available', 'Dependable', 'Yearning for more'],
+          verse: 'Colossians 3:23 \u2014 whatever you do, work at it with all your heart, as for the Lord.'
+        },
+        'Leader': {
+          title: 'Leader',
+          goal: 'Affirm and sharpen a leader who is called to develop others.',
+          steps: [
+            'Affirm them in their leadership and name what you see God doing through them.',
+            'Teach them how to develop people, not only to lead activities.',
+            'Encourage them to trust the Lord while serving others, and to keep their own prayer and rest healthy.',
+            'Challenge them to continue to grow as a leader and learner.'
+          ],
+          verse: '1 Peter 5:2-3 \u2014 shepherd God\u2019s flock willingly, as examples to the flock.'
+        },
+        'Multiplier': {
+          title: 'Multiplier',
+          goal: 'Help this leader reproduce leaders who reproduce more leaders.',
+          steps: [
+            'Challenge them to spot, train, assign, or send new leaders. Ask, \u201cWho is your next leader?\u201d',
+            'Remind them of the apprenticeship process using Dave Ferguson\u2019s five steps: I do, you watch; I do, you help; you do, I help; you do, I watch; you do, someone else watches.',
+            'Encourage them to use the 5M app with the help of a mentor.',
+            'Celebrate each person they release into leadership.'
+          ],
+          verse: '2 Timothy 2:2 \u2014 entrust what you have learned to faithful people who will teach others also.'
+        }
+      };
+
+      function updateStatusGuide() {
+        var box = el('statusGuide');
+        var key = el('personStatusSelect').value;
+        var g = STATUS_GUIDES[key];
+        if (!g) { box.className = 'status-guide'; box.innerHTML = ''; return; }
+        var html = '<div class="sg-title">' + escHtml(g.title) + ' \u2014 suggested next steps</div>' +
+          '<div class="sg-goal">' + escHtml(g.goal) + '</div>' +
+          '<ul>' + g.steps.map(function(s) { return '<li>' + escHtml(s) + '</li>'; }).join('') + '</ul>';
+        if (g.ready) {
+          html += '<div class="sg-ready"><strong>Ready for leadership training?</strong> ' +
+            g.ready.map(function(r, i) { return escHtml(r); }).join(' \u00b7 ') + '</div>';
+        }
+        html += '<div class="sg-verse">' + escHtml(g.verse) + '</div>' +
+          '<div class="sg-tip">Tip: record your next step in the Follow-through field below.</div>';
+        box.innerHTML = html;
+        box.className = 'status-guide show';
+      }
+
       function resetForm() {
         state.editingEntryId = null;
         el('editingNotice').style.display = 'none';
@@ -510,6 +603,7 @@
         el('statusSelect').value = (state.bootstrap && state.bootstrap.statusOptions[0]) || 'Open';
         el('confidentialCheck').checked = false;
         el('personStatusSelect').value = '';
+        updateStatusGuide();
       }
 
       function cancelEdit() { resetForm(); }
@@ -570,6 +664,7 @@
 
         el('activityDate').value = entry.activityDate;
         el('personStatusSelect').value = entry.personStatus || '';
+        updateStatusGuide();
         setSelectedHelpType(entry.helpTypes || []);
         el('topicInput').value = entry.topic || '';
         el('summaryInput').value = entry.summary || '';
