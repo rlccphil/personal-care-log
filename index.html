@@ -711,7 +711,7 @@ function statsHTML(){
   const es = (d.entries || []).filter(e => dayNum(e.activityDate) >= cutoff);
   const people = new Set(es.map(e => normName(e.personHelped))).size;
   const openFu = es.filter(e => e.status && e.status !== 'Closed').length;
-  const range = [[30,'Last 30 days'],[90,'Last 90 days'],[365,'Last year'],[0,'All time']];
+  const range = [[7,'Last 7 days'],[30,'Last 30 days'],[90,'Last 90 days'],[365,'Last year'],[0,'All time']];
   return `<h1 class="h1">Stats</h1>
     <p class="lead2">${admin ? 'Across everyone\u2019s reports.' : 'Across your own reports.'}</p>
     <label class="f"><select data-stat-range aria-label="Time range">${range.map(r => `<option value="${r[0]}" ${S.statDays === r[0] ? 'selected' : ''}>${r[1]}</option>`).join('')}</select></label>
