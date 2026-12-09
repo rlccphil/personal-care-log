@@ -551,6 +551,13 @@ function discipleHintHTML(){
     `<a class="btn btn-ghost btn-sm" style="margin-top:6px" href="${PROCESSING_URL}" target="_blank" rel="noopener">Open the Processing Sessions form</a>`;
 }
 
+const MULTIPLY_URL = 'https://rlccphil.github.io/leadership-multiplication/';
+const hasMentorType = types => types.indexOf('Mentoring') > -1 || types.indexOf('Coaching') > -1;
+function mentorHintHTML(){
+  return `<div class="gt">Mentoring and coaching \u2014 a helpful resource</div><div class="gg">As you mentor or coach this person, you may find the Leadership Multiplication app helpful.</div>` +
+    `<a class="btn btn-ghost btn-sm" style="margin-top:6px" href="${MULTIPLY_URL}" target="_blank" rel="noopener">Open Leadership Multiplication</a>`;
+}
+
 /* ---------- HOME ---------- */
 function recentPeople(mine){
   const seen = {}, out = [];
@@ -645,6 +652,7 @@ function reportHTML(){
       <label class="f">Status<select name="personStatus">${opts(d.personStatusOptions || [], D.personStatus, 'Select status\u2026')}</select></label>
       <div id="statusGuide" class="guide ${STATUS_GUIDES[D.personStatus] ? 'show' : ''}" aria-live="polite">${guideHTML(D.personStatus)}</div>
       <fieldset class="f"><legend>Type of Help</legend>${(d.helpTypes || []).map(t => `<label class="chk"><input type="checkbox" name="helpType" value="${esc(t)}" ${D.helpTypes.indexOf(t) > -1 ? 'checked' : ''}>${esc(t)}</label>`).join('')}</fieldset>
+      <div id="mentorHint" class="guide ${hasMentorType(D.helpTypes) ? 'show' : ''}">${mentorHintHTML()}</div>
       <div id="discipleHint" class="guide ${D.helpTypes.indexOf('Discipling') > -1 ? 'show' : ''}">${discipleHintHTML()}</div>
       <label class="f">Date<input name="activityDate" type="date" value="${esc(D.activityDate)}" required></label>
       <label class="f">Topic (optional)<input name="topic" value="${esc(D.topic)}" maxlength="200" autocomplete="off"></label>
@@ -797,6 +805,8 @@ function appChange(el){
     if (el.name === 'helpType') {
       const h = document.getElementById('discipleHint');
       if (h) h.classList.toggle('show', S.draft.helpTypes.indexOf('Discipling') > -1);
+      const m = document.getElementById('mentorHint');
+      if (m) m.classList.toggle('show', hasMentorType(S.draft.helpTypes));
     }
     if (el.name === 'personStatus') {
       const g = document.getElementById('statusGuide');
