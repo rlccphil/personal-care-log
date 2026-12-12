@@ -182,6 +182,8 @@ details.entry[open]{border-color:var(--leaf)}
 .bar>span{display:block;height:100%;background:var(--leaf);border-radius:999px}
 
 .who-q{margin:0 0 12px;font-weight:600;color:var(--forest-deep)}
+.auth-tabs.three{grid-template-columns:1fr 1fr 1fr}
+.auth-tabs.three button{padding:10px 4px;font-size:14.5px}
 .ro{padding:11px 13px;border:1.5px solid var(--sage-200);border-radius:10px;background:var(--sage-100);font-size:16px}
 .ht{padding:2px 0 6px;border-bottom:1px solid var(--sage-100)}
 .ht:last-child{border-bottom:0}
@@ -201,7 +203,7 @@ details.steps li strong{color:var(--forest)}
     <a class="btn btn-ghost btn-sm" id="courseTop" href="#" hidden><span><span class="long">Open the </span>course</span></a>
   </div>
 </header>
-<div id="demoBar" class="demo" hidden>Preview mode: nothing is saved to a server. Try “Just reporting” with any name, or “Pastoral staff” with Bong Baylon or Val Habagat.</div>
+<div id="demoBar" class="demo" hidden>Preview mode: nothing is saved to a server. Just reporting: any full name and email. Lay Leaders: lea@example.org. Pastoral Staff: val@example.org or rlccphil@gmail.com. Passcode: 123456.</div>
 
 <div id="nav"></div>
 <main id="app" aria-live="polite"><div class="loading">Loading…</div></main>
@@ -234,19 +236,20 @@ const IC = {
 
 /* ===================== CORE (rarely changes) ===================== */
 const DEFAULT_COMMUNITIES = ['Real Men in Christ (Remix)', 'Kindred Hearts (KH)', 'One in Christ (OIC)', 'Crossroads', 'Real Life Youth (RLY)', 'Australian Surplus', 'Southridge', 'No Community Yet'];
-const S = { view:'boot', authTab:'reporter', tab:'', data:null, busy:false, err:'', info:'', focus:'', communities:null, form:{ name:'', community:'' } };
+const S = { view:'boot', authTab:'reporter', tab:'', data:null, busy:false, err:'', info:'', focus:'', communities:null, form:{ name:'', email:'', community:'', passcode:'' } };
 const $app = document.getElementById('app'), $nav = document.getElementById('nav'), $toast = document.getElementById('toast');
 let deferredInstall = null;
 
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const isLead = m => !!(m && (m.isStaff || m.isLeader));
 const first = n => String(n||'').trim().split(/\s+/)[0] || 'friend';
 const greeting = () => { const h = new Date().getHours(); return h<12?'Good morning':h<18?'Good afternoon':'Good evening'; };
 
-const SESSION_KEY = 'hw.session.personal-care-log.v3';
-function getSession(){ try{ const s = JSON.parse(localStorage.getItem(SESSION_KEY)||'null'); return s && s.role && s.name ? s : null; }catch(e){ return null; } }
+const SESSION_KEY = 'hw.session.personal-care-log.v4';
+function getSession(){ try{ const s = JSON.parse(localStorage.getItem(SESSION_KEY)||'null'); return s && s.role && s.email ? s : null; }catch(e){ return null; } }
 function setSession(v){ try{ localStorage.setItem(SESSION_KEY, JSON.stringify(v)); }catch(e){} }
 function clearSession(){ try{ localStorage.removeItem(SESSION_KEY); }catch(e){} }
-function cred(){ const s = getSession() || {}; return { role:s.role, name:s.name, community:s.community }; }
+function cred(){ const s = getSession() || {}; return { role:s.role, name:s.name, email:s.email, community:s.community, passcode:s.passcode }; }
 
 let toastT;
 function toast(msg){ $toast.textContent = msg; $toast.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(()=>$toast.classList.remove('show'), 2600); }
@@ -281,7 +284,8 @@ async function loadConfig(){
   if (r && r.ok && r.communities && r.communities.length) {
     S.communities = r.communities;
     const f = document.querySelector('form[data-form=enter]');
-    if (S.view === 'welcome' && (!f || !f.elements.name.value)) render();
+    const typing = f && Array.from(f.elements).some(el => el.type !== 'hidden' && el.value);
+    if (S.view === 'welcome' && !typing) render();
   }
 }
 
@@ -299,20 +303,32 @@ async function boot(){
 }
 async function refresh(){ const r = await api('state', cred()); if (r.ok) { S.data = r; render(); } }
 
-async function doEnter(role, name, community){
-  S.busy = true; S.err = ''; S.form = { name, community: community || '' }; render();
-  const r = await api('enter', { role, name, community });
+async function doEnter(role, f){
+  S.busy = true; S.err = ''; S.info = ''; S.form = Object.assign({}, S.form, f); render();
+  const r = await api('enter', Object.assign({ role }, f));
   S.busy = false;
   if (r.ok) {
-    setSession({ role, name:r.member.name, community:r.member.community });
+    setSession(role === 'reporter' ? { role, name:r.member.name, email:r.member.email, community:r.member.community } : { role, email:r.member.email, passcode:f.passcode });
     S.data = r; S.verse = r.verse || null; S.view = 'app'; S.tab = APP_TABS[0].k;
     S.draft = null; S.planRows = null; S.editPlan = false; S.f = null;
-  } else S.err = r.message || 'Something went wrong. Please try again.';
+  } else { S.err = r.message || 'Something went wrong. Please try again.'; S.form.passcode = ''; }
   render(); window.scrollTo(0,0);
+}
+async function sendCode(email){
+  if (!email) { S.err = 'Type your email first, then ask for your passcode.'; S.info = ''; return render(); }
+  S.form.email = email; S.err = ''; S.info = 'Sending…'; render();
+  const r = await api('sendCode', { email });
+  if (r.ok) { S.info = r.message; S.err = ''; } else { S.info = ''; S.err = r.message || 'Could not send the passcode. Please try again.'; }
+  render();
+}
+async function setOptIn(on){
+  S.data.member.emailOptIn = on;
+  const r = await call('setPrefs', { emailOptIn:on });
+  toast(r.ok ? (on ? 'Emails are on' : 'Emails are off') : 'Could not save that setting');
 }
 function logout(){
   clearSession(); S.data = null; S.verse = null; S.draft = null; S.planRows = null; S.editPlan = false; S.f = null;
-  S.view = 'welcome'; S.err = ''; S.info = ''; S.form = { name:'', community:'' }; render(); window.scrollTo(0,0); loadConfig();
+  S.view = 'welcome'; S.err = ''; S.info = ''; S.form = { name:'', email:'', community:'', passcode:'' }; render(); window.scrollTo(0,0); loadConfig();
 }
 function openCourse(side){
   const url = CONFIG.COURSE_URL; if (!url) return;
@@ -338,9 +354,10 @@ function render(){
 }
 
 function welcomeHTML(){
-  const rep = S.authTab !== 'staff';
+  const tab = S.authTab || 'reporter', rep = tab === 'reporter';
   const comms = S.communities || DEFAULT_COMMUNITIES;
-  const f = S.form || { name:'', community:'' };
+  const f = S.form || {};
+  const tabs = [['reporter','Just reporting'],['leader','Lay Leaders'],['staff','Pastoral Staff']];
   return `<div class="wrap"><div class="welcome">
     <section class="intro" aria-labelledby="t">
       ${WELCOME.kicker ? `<p class="kicker">${esc(WELCOME.kicker)}</p>` : ''}
@@ -350,18 +367,22 @@ function welcomeHTML(){
       ${HAS_COURSE ? `<button class="btn btn-ghost" data-act="course">Take the course alongside the app</button>` : ''}
     </section>
     <section class="auth card" aria-label="Get started">
-      <p class="who-q">Are you just reporting, or are you a member of the pastoral staff?</p>
-      <div class="auth-tabs" role="tablist">
-        <button role="tab" aria-selected="${rep}" data-act="authtab" data-v="reporter">Just reporting</button>
-        <button role="tab" aria-selected="${!rep}" data-act="authtab" data-v="staff">Pastoral staff</button>
+      <p class="who-q">How are you using the app?</p>
+      <div class="auth-tabs three" role="tablist">
+        ${tabs.map(x => `<button role="tab" aria-selected="${tab === x[0]}" data-act="authtab" data-v="${x[0]}">${x[1]}</button>`).join('')}
       </div>
       ${S.err ? `<p class="err" role="alert">${esc(S.err)}</p>` : ''}
+      ${S.info ? `<p class="ok-box" style="margin-bottom:14px">${esc(S.info)}</p>` : ''}
       <form data-form="enter" novalidate>
-        <input type="hidden" name="role" value="${rep ? 'reporter' : 'staff'}">
-        <label class="f">Your name<input name="name" autocomplete="name" value="${esc(f.name)}" required></label>
-        ${rep ? `<label class="f">Your community<select name="community" required><option value="">Select your community…</option>${comms.map(c => `<option value="${esc(c)}" ${c === f.community ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : ''}
-        <button class="btn btn-primary" style="width:100%" ${S.busy?'disabled':''}>${S.busy?'One moment…':'Continue'}</button>
-        <p class="hint">${rep ? esc(WELCOME.reporterNote) : esc(WELCOME.staffNote)}</p>
+        <input type="hidden" name="role" value="${esc(tab)}">
+        ${rep ? `
+        <label class="f">Your full name<input name="name" autocomplete="name" value="${esc(f.name)}" required></label>
+        <label class="f">Your email<input name="email" type="email" autocomplete="email" inputmode="email" value="${esc(f.email)}" required></label>
+        <label class="f">Your community<select name="community" required><option value="">Select your community…</option>${comms.map(c => `<option value="${esc(c)}" ${c === f.community ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : `
+        <label class="f">Your email<input name="email" type="email" autocomplete="email" inputmode="email" value="${esc(f.email)}" required></label>
+        <label class="f">Passcode<input name="passcode" inputmode="numeric" autocomplete="one-time-code" value="${esc(f.passcode)}" required></label>`}
+        <button class="btn btn-primary" style="width:100%" ${S.busy?'disabled':''}>${S.busy?'One moment…':(rep ? 'Continue' : 'Log in')}</button>
+        ${rep ? `<p class="hint">${esc(WELCOME.reporterNote)}</p>` : `<p class="hint">${esc(WELCOME.leaderNote)}<br><button type="button" class="link" data-act="sendcode">Email me my passcode</button></p>`}
       </form>
     </section>
   </div></div>`;
@@ -378,10 +399,12 @@ function courseHTML(){
 
 function youHTML(){
   const m = S.data.member, ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  const where = m.isStaff ? (m.seesAll ? 'All communities' : (m.communities.length ? m.communities.join(', ') : 'No communities assigned yet')) : m.community;
+  const roleLabel = m.isStaff ? 'Pastoral staff' : (m.isLeader ? 'Lay leader' : 'Just reporting');
+  const where = isLead(m) ? (m.seesAll ? 'All communities' : (m.communities.length ? m.communities.join(', ') : 'No communities assigned yet')) : m.community;
   return `<h1 class="h1">You</h1>
     <div class="card stack">
-      <div><strong>${esc(m.name)}</strong><br><span class="p-note">${m.isStaff ? 'Pastoral staff' : 'Just reporting'} \u00b7 ${esc(where)}</span></div>
+      <div><strong>${esc(m.name)}</strong><br><span class="p-note">${roleLabel} \u00b7 ${esc(where)}</span><br><span class="p-note">${esc(m.email)}</span></div>
+      <label class="toggle"><input type="checkbox" data-act-input="optin" ${m.emailOptIn?'checked':''}><span><strong>Emails from this app</strong><br><span class="p-note">A friendly reminder a week after you make your plan, with an encouraging Scripture.</span></span></label>
       ${deferredInstall ? `<div><button class="btn btn-ghost btn-sm" data-act="install">Install on this device</button></div>` : (ios ? `<p class="hint" style="margin:0">To install on iPhone or iPad: tap Share, then Add to Home Screen.</p>` : '')}
       <div><button class="btn btn-ghost btn-sm" data-act="logout">Switch user</button></div>
     </div>
@@ -394,9 +417,10 @@ $app.addEventListener('click', e => {
   const a = b.dataset.act, v = b.dataset.v;
   if (a==='authtab') {
     const f = document.querySelector('form[data-form=enter]');
-    if (f) S.form = { name:f.elements.name.value, community:f.elements.community ? f.elements.community.value : S.form.community };
+    if (f) ['name','email','community'].forEach(n => { if (f.elements[n]) S.form[n] = f.elements[n].value; });
     S.authTab = v; S.err=''; S.info=''; render();
   }
+  else if (a==='sendcode') { const f = b.closest('form'); sendCode(f.elements.email.value.trim()); }
   else if (a==='course') openCourse(false);
   else if (a==='coursesplit') openCourse(true);
   else if (a==='logout') logout();
@@ -413,15 +437,21 @@ $app.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target, t = f.dataset.form;
   if (t==='enter') {
-    const role = f.elements.role.value, n = f.elements.name.value.trim(), c = f.elements.community ? f.elements.community.value : '';
-    S.form = { name:n, community:c };
-    if (!n) { S.err = 'Please enter your name.'; return render(); }
-    if (role === 'reporter' && !c) { S.err = 'Please choose your community.'; return render(); }
-    doEnter(role, n, c);
+    const x = f.elements, role = x.role.value, v = n => x[n] ? x[n].value.trim() : '';
+    const fields = role === 'reporter' ? { name:v('name'), email:v('email'), community:v('community') } : { email:v('email'), passcode:v('passcode') };
+    S.form = Object.assign({}, S.form, fields);
+    if (role === 'reporter') {
+      if (fields.name.split(/\s+/).filter(Boolean).length < 2) { S.err = 'Please enter your full name (first and last).'; S.info = ''; return render(); }
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fields.email)) { S.err = 'Please enter a valid email address.'; S.info = ''; return render(); }
+      if (!fields.community) { S.err = 'Please choose your community.'; S.info = ''; return render(); }
+    } else {
+      if (!fields.email || !fields.passcode) { S.err = 'Please enter your email and passcode.'; S.info = ''; return render(); }
+    }
+    doEnter(role, fields);
   }
   else appSubmit(f);
 });
-$app.addEventListener('change', e => appChange(e.target));
+$app.addEventListener('change', e => { const t = e.target; if (t.dataset.actInput === 'optin') setOptIn(t.checked); else appChange(t); });
 
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; if (S.view==='app' && S.tab==='you') render(); });
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
@@ -429,37 +459,46 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
 }
 
 /* ---------- preview mode (no server) ---------- */
-const MOCK_STAFF = { 'bong baylon':'all', 'val habagat':['Kindred Hearts (KH)','Real Men in Christ (Remix)'] };
+const MOCK_LEADERS = {
+  'rlccphil@gmail.com': { name:'Bong Baylon', role:'staff', comms:'all', admin:true },
+  'val@example.org': { name:'Val Habagat', role:'staff', comms:['Kindred Hearts (KH)','Real Men in Christ (Remix)'] },
+  'lea@example.org': { name:'Lea Santos', role:'leader', comms:['Kindred Hearts (KH)'] },
+};
 function mockIdentity(b){
-  const name = String(b.name||'').trim().replace(/\s+/g,' '), n = name.toLowerCase();
-  if (!name) return { err:{ ok:false, error:'name', message:'Please enter your name.' } };
-  if (b.role === 'staff') {
-    const s = MOCK_STAFF[n];
-    if (!s) return { err:{ ok:false, error:'not_staff', message:'We could not find that name on the pastoral staff list. Please check the spelling, or ask Pastor Bong to add you.' } };
-    const all = s === 'all';
-    return { M:{ role:'staff', name:name, community:'', key:'s|'+n, isStaff:true, isAdmin:n==='bong baylon', seesAll:all, communities: all ? DEFAULT_COMMUNITIES.slice() : s } };
-  }
+  const email = String(b.email||'').trim().toLowerCase();
   if (b.role === 'reporter') {
+    const name = String(b.name||'').trim().replace(/\s+/g,' ');
+    if (name.split(' ').length < 2) return { err:{ ok:false, error:'name', message:'Please enter your full name (first and last).' } };
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { err:{ ok:false, error:'email', message:'Please enter a valid email address.' } };
     const c = DEFAULT_COMMUNITIES.filter(x => x === b.community)[0];
     if (!c) return { err:{ ok:false, error:'community', message:'Please choose your community.' } };
-    return { M:{ role:'reporter', name:name, community:c, key:'r|'+n+'|'+c.toLowerCase(), isStaff:false, isAdmin:false, seesAll:false, communities:[c] } };
+    return { M:{ role:'reporter', name:name, email:email, community:c, key:'r|'+email, isStaff:false, isLeader:false, isAdmin:false, seesAll:false, communities:[c] } };
   }
-  return { err:{ ok:false, error:'role', message:'Please choose whether you are just reporting or on the pastoral staff.' } };
+  if (b.role === 'leader' || b.role === 'staff') {
+    const L = MOCK_LEADERS[email];
+    if (!L || String(b.passcode).trim() !== '123456') return { err:{ ok:false, error:'auth', message:'That email and passcode do not match. Tap “Email me my passcode” to get your code.' } };
+    if (!L.admin && L.role !== b.role) return { err:{ ok:false, error:'role', message: L.role === 'staff' ? 'That email is listed as pastoral staff. Please choose Pastoral Staff.' : 'That email is listed as a lay leader. Please choose Lay Leaders.' } };
+    const all = L.comms === 'all', eff = L.admin ? 'staff' : L.role;
+    return { M:{ role:eff, name:L.name, email:email, community:'', key:(eff==='staff'?'s|':'l|')+email, isStaff:eff==='staff', isLeader:eff==='leader', isAdmin:!!L.admin, seesAll:all, communities: all ? DEFAULT_COMMUNITIES.slice() : L.comms } };
+  }
+  return { err:{ ok:false, error:'role', message:'Please choose whether you are just reporting, a lay leader, or pastoral staff.' } };
 }
 function mock(b){
-  const key = 'app.demo.personal-care-log.v3';
+  const key = 'app.demo.personal-care-log.v4';
   let db; try{ db = JSON.parse(localStorage.getItem(key)||'null'); }catch(e){}
-  db = db || { app:{} };
+  db = db || { app:{}, opt:true };
   const save = () => { try{ localStorage.setItem(key, JSON.stringify(db)); }catch(e){} };
   return new Promise(res => setTimeout(() => {
     if (b.action === 'config') return res({ ok:true, communities:DEFAULT_COMMUNITIES });
+    if (b.action === 'sendCode') return res(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(b.email||'')) ? { ok:true, message:'If that email is on the leaders list, we have sent your passcode to it. Please check your inbox and spam folder.' } : { ok:false, error:'email', message:'Please enter a valid email address.' });
     const id = mockIdentity(b); if (id.err) return res(id.err);
     const M = id.M;
-    const state = () => Object.assign({ ok:true, member:M, communities:DEFAULT_COMMUNITIES }, appMockState(db.app, M));
+    const state = () => Object.assign({ ok:true, member:Object.assign({ emailOptIn:db.opt }, M), communities:DEFAULT_COMMUNITIES }, appMockState(db.app, M));
     if (b.action === 'enter' || b.action === 'state') {
       if (b.action === 'enter' || b.visit === true) { db.app.visitsBy = db.app.visitsBy || {}; db.app.visitsBy[M.key] = (db.app.visitsBy[M.key]||0) + 1; save(); }
       return res(state());
     }
+    if (b.action === 'setPrefs') { db.opt = !!b.emailOptIn; save(); return res({ ok:true }); }
     const r = appMock(b, db.app, M);
     save();
     res(r === undefined ? { ok:false, error:'unknown_action' } : (r.ok && r.stateChanged ? state() : r));
@@ -481,10 +520,10 @@ const WELCOME = {
   points: [
     'Record each time you give care, with the follow-through you want to remember',
     'Plan who you will care for in the coming week',
-    'Receive an encouraging Scripture every time you open the app',
+    'Receive an encouraging Scripture every time you open the app, and a gentle reminder after a week',
   ],
-  reporterNote: 'No passcode needed. You will see your own reports and your plan for the week.',
-  staffNote: 'No passcode needed. Your name must be on the pastoral staff list.',
+  reporterNote: 'No passcode needed. We use your email to send a friendly reminder about your weekly plan.',
+  leaderNote: 'Your email must be on the leaders list. If you do not have your passcode yet, tap the link below.',
 };
 const COURSE_BLURB = '';
 
@@ -635,7 +674,7 @@ function homeHTML(){
   return `<h1 class="h1">${greeting()}, ${esc(first(m.name))}.</h1>
     ${v ? `<figure class="verse"><blockquote>\u201c${esc(v.text)}\u201d</blockquote><figcaption>${esc(v.ref)} \u00b7 paraphrased</figcaption></figure>` : ''}
     ${reminderHTML()}
-    ${m.isStaff ? recentHTML(mine) : ''}
+    ${isLead(m) ? recentHTML(mine) : ''}
     ${planHTML()}
     ${rosterList()}`;
 }
@@ -664,7 +703,7 @@ function planHTML(){
           ${S.planRows.length > 1 ? `<button type="button" class="link rm" data-act="planDel" data-v="${i}">Remove</button>` : ''}</div>`).join('')}</div>
         <div class="row-b"><button type="button" class="btn btn-ghost btn-sm" data-act="planAdd">Add another person</button></div>
         <div class="row-b"><button class="btn btn-primary">Save my plan</button>${S.editPlan ? `<button type="button" class="btn btn-ghost" data-act="planCancel">Cancel</button>` : ''}</div>
-        <p class="hint" style="margin:0">A week from now, this page will gently remind you to report how it went. \u201cNot this week\u201d is always an acceptable answer.</p>
+        <p class="hint" style="margin:0">About a week after you save your plan, we will email you a friendly reminder to report how it went, and this page will remind you too. \u201cNot this week\u201d is always an acceptable answer. You can turn emails off under You.</p>
       </form>`;
   }
   return out;
@@ -677,7 +716,7 @@ function readPlanRows(root){
 /* ---------- REPORT (entry form) ---------- */
 function newDraft(pre){
   const m = S.data.member;
-  return Object.assign({ entryId:'', helper:m.name, community: m.isStaff ? (m.communities.length === 1 ? m.communities[0] : '') : m.community,
+  return Object.assign({ entryId:'', helper:m.name, community: isLead(m) ? (m.communities.length === 1 ? m.communities[0] : '') : m.community,
     personHelped:'', personStatus:'', helpTypes:[], activityDate:today(), topic:'', summary:'', followThrough:'', followUpDate:'', status:'Open', confidential:false, back:'home' }, pre || {});
 }
 function opts(list, cur, blank){
@@ -692,7 +731,7 @@ function reportHTML(){
     <p class="lead2">${editing ? 'Update the details below.' : 'Record the care you gave. A few honest highlights are plenty.'}</p>
     <form class="card" data-form="entry" novalidate>
       <label class="f">Your Name<input name="helper" value="${esc(D.helper)}" autocomplete="name" required></label>
-      ${m.isStaff
+      ${isLead(m)
         ? `<label class="f">Community<select name="community" required>${opts(d.communities || [], D.community, 'Select the community\u2026')}</select></label>`
         : `<div class="f"><span style="display:block;font-weight:600;font-size:15px;margin-bottom:6px">Community</span><div class="ro">${esc(m.community)}</div></div>`}
       <label class="f">Person You Helped Recently<input name="personHelped" list="rosterList" value="${esc(D.personHelped)}" autocomplete="off" placeholder="Type or choose a name" required></label>
@@ -745,14 +784,14 @@ function logHTML(){
   const d = S.data, m = d.member, list = filtered(), f = F();
   const typeList = uniq(HELP_TYPES.map(t => t.name).concat([].concat.apply([], (d.entries || []).map(e => e.helpTypes))));
   const statusList = uniq(['Open','Closed'].concat((d.entries || []).map(e => e.status)));
-  const showComm = m.isStaff && (m.seesAll || m.communities.length > 1);
-  const lead = !m.isStaff ? 'These are your own reports. Pastoral staff can read the details of confidential ones.'
+  const showComm = isLead(m) && (m.seesAll || m.communities.length > 1);
+  const lead = !isLead(m) ? 'These are your own reports. Pastoral staff can read the details of confidential ones.'
     : (m.seesAll ? 'Reports from every community.' : (m.communities.length ? 'Reports from your communities: ' + m.communities.join(', ') + '.' : 'You have not been given a community yet. You will see your own reports.'));
   return `<h1 class="h1">Log</h1>
     <p class="lead2">${esc(lead)}</p>
     <form class="filters card" data-form="filter" novalidate>
       <input name="person" placeholder="Person helped" value="${esc(f.person)}" aria-label="Person helped" autocomplete="off">
-      ${m.isStaff ? `<input name="helper" placeholder="Helper" value="${esc(f.helper)}" aria-label="Helper" autocomplete="off">` : ''}
+      ${isLead(m) ? `<input name="helper" placeholder="Helper" value="${esc(f.helper)}" aria-label="Helper" autocomplete="off">` : ''}
       ${showComm ? `<select name="community" aria-label="Community">${opts(m.seesAll ? (d.communities || []) : m.communities, f.community, 'Any community')}</select>` : ''}
       <div class="two"><select name="type" aria-label="Type of help">${opts(typeList, f.type, 'Any type')}</select>
         <select name="stage" aria-label="Status">${opts(d.personStatusOptions || [], f.stage, 'Any status (stage)')}</select></div>
@@ -768,7 +807,7 @@ function entryHTML(e){
   const row = (k, v) => v ? `<div class="k">${k}</div><p>${esc(v)}</p>` : '';
   return `<details class="entry"><summary>
       <div class="who"><div class="nm">${esc(e.helper)} \u2192 ${esc(e.personHelped)}</div><span class="p-note" style="white-space:nowrap">${esc(fmtDate(e.activityDate))}</span></div>
-      <div class="badges">${m.isStaff && e.community ? badge(e.community) : ''}${e.personStatus ? badge(e.personStatus,'stage') : ''}${e.helpTypes.map(t => badge(t)).join('')}${e.status ? badge(e.status, e.status === 'Closed' ? '' : 'warn') : ''}${e.confidential ? badge('Confidential','lock') : ''}</div>
+      <div class="badges">${isLead(m) && e.community ? badge(e.community) : ''}${e.personStatus ? badge(e.personStatus,'stage') : ''}${e.helpTypes.map(t => badge(t)).join('')}${e.status ? badge(e.status, e.status === 'Closed' ? '' : 'warn') : ''}${e.confidential ? badge('Confidential','lock') : ''}</div>
     </summary>
     <div class="ebody">${e.detailsHidden ? `<p class="p-note">Confidential. Only pastoral staff can view the details of this report.</p>` :
       `${row('Topic', e.topic)}${row('Short summary', e.summary)}${row('Follow-through', e.followThrough)}${e.followUpDate ? row('Follow-up date', fmtDate(e.followUpDate)) : ''}`}
@@ -791,7 +830,7 @@ function statsHTML(){
   const people = new Set(es.map(e => normName(e.personHelped))).size;
   const openFu = es.filter(e => e.status && e.status !== 'Closed').length;
   const range = [[7,'Last 7 days'],[30,'Last 30 days'],[90,'Last 90 days'],[365,'Last year'],[0,'All time']];
-  const lead = admin ? 'Across all communities.' : (m.isStaff ? 'Across your communities.' : 'Across your own reports.');
+  const lead = admin ? 'Across all communities.' : (isLead(m) ? 'Across your communities.' : 'Across your own reports.');
   return `<h1 class="h1">Stats</h1>
     <p class="lead2">${esc(lead)}</p>
     <label class="f"><select data-stat-range aria-label="Time range">${range.map(r => `<option value="${r[0]}" ${S.statDays === r[0] ? 'selected' : ''}>${r[1]}</option>`).join('')}</select></label>
@@ -850,7 +889,7 @@ async function appSubmit(f){
     captureDraft(f);
     const D = S.draft, m = S.data.member;
     if (!D.helper.trim()) return toast('Please enter your name.');
-    if (m.isStaff && !D.community) return toast('Please choose the community.');
+    if (isLead(m) && !D.community) return toast('Please choose the community.');
     if (!D.personHelped.trim()) return toast('Please enter the person you helped.');
     if (!D.personStatus) return toast('Please choose a Status.');
     if (!D.helpTypes.length) return toast('Please choose at least one type of help.');
@@ -895,11 +934,11 @@ function mockSeed(app){
   const mk = (id, helper, key, community, person, n, types, summary, conf, stage, status) => ({ entryId:id, loggedAt:iso(n), helper:helper, ownerKey:key, community:community, personHelped:person,
     activityDate:iso(n), helpTypes:types, topic:'', summary:summary, followThrough:'', followUpDate:'', status:status, confidential:conf, personStatus:stage });
   app.entries = [
-    mk('e1','Maria Cruz','r|maria cruz|kindred hearts (kh)',KH,'Gerald Banila',2,['COACH'],'\u2022 Talked about his group\n\u2022 Next step: lead one meeting',false,'Worker','Open'),
-    mk('e2','Maria Cruz','r|maria cruz|kindred hearts (kh)',KH,'Angielyn Landero',6,['COUNSEL','CARE'],'Private matter.',true,'Convert','Open'),
-    mk('e3','Ben Reyes','r|ben reyes|southridge',SR,'Mark Santos',9,['BUILD (Discipleship)'],'\u2022 First discipling meeting',false,'Convert','Closed'),
-    mk('e4','Val Habagat','s|val habagat',KH,'Ana Reyes',12,['CARE'],'\u2022 Check-in call',false,'Contact','Closed'),
-    mk('e5','Rey Dizon','r|rey dizon|real men in christ (remix)',RM,'Paolo Cruz',4,['DEPLOY'],'\u2022 Launched him with prayer',false,'Leader','Open'),
+    mk('e1','Maria Cruz','r|maria@example.org',KH,'Gerald Banila',2,['COACH'],'\u2022 Talked about his group\n\u2022 Next step: lead one meeting',false,'Worker','Open'),
+    mk('e2','Maria Cruz','r|maria@example.org',KH,'Angielyn Landero',6,['COUNSEL','CARE'],'Private matter.',true,'Convert','Open'),
+    mk('e3','Ben Reyes','r|ben@example.org',SR,'Mark Santos',9,['BUILD (Discipleship)'],'\u2022 First discipling meeting',false,'Convert','Closed'),
+    mk('e4','Val Habagat','s|val@example.org',KH,'Ana Reyes',12,['CARE'],'\u2022 Check-in call',false,'Contact','Closed'),
+    mk('e5','Rey Dizon','r|rey@example.org',RM,'Paolo Cruz',4,['DEPLOY'],'\u2022 Launched him with prayer',false,'Leader','Open'),
   ];
   app.roster = ['Ana Reyes','Angielyn Landero','Gerald Banila','Mark Santos','Paolo Cruz'];
   app.plans = {}; app.seeded = true;
@@ -913,7 +952,7 @@ function mockEntryOut(e, M){
 }
 function appMockState(app, M){
   mockSeed(app);
-  const vis = app.entries.filter(e => M.seesAll || e.ownerKey === M.key || (M.isStaff && M.communities.indexOf(e.community) > -1))
+  const vis = app.entries.filter(e => M.seesAll || e.ownerKey === M.key || (isLead(M) && M.communities.indexOf(e.community) > -1))
     .map(e => mockEntryOut(e, M)).sort((a,b) => a.activityDate < b.activityDate ? 1 : -1);
   const p = app.plans[M.key];
   const plan = p ? { id:'p1', created:p.created, people:p.people.map(x => ({ person:x.person, note:x.note,
@@ -925,7 +964,7 @@ function appMockState(app, M){
 function appMock(b, app, M){
   mockSeed(app);
   if (b.action === 'saveEntry') {
-    const community = M.isStaff ? b.community : M.community;
+    const community = isLead(M) ? b.community : M.community;
     const base = { helper:b.helper, personHelped:b.personHelped, activityDate:b.activityDate, helpTypes:b.helpTypes, topic:b.topic, summary:b.summary,
       followThrough:b.followThrough, followUpDate:b.followUpDate, status:b.status === 'Closed' ? 'Closed' : 'Open', confidential:!!b.confidential, personStatus:b.personStatus, community:community };
     if (b.entryId) {
