@@ -180,6 +180,17 @@ details.entry[open]{border-color:var(--leaf)}
 .bar-l{display:flex;justify-content:space-between;font-size:15px;margin:0 0 4px}
 .bar{height:10px;background:var(--sage-100);border-radius:999px;overflow:hidden}
 .bar>span{display:block;height:100%;background:var(--leaf);border-radius:999px}
+
+.who-q{margin:0 0 12px;font-weight:600;color:var(--forest-deep)}
+.ro{padding:11px 13px;border:1.5px solid var(--sage-200);border-radius:10px;background:var(--sage-100);font-size:16px}
+.ht{padding:2px 0 6px;border-bottom:1px solid var(--sage-100)}
+.ht:last-child{border-bottom:0}
+.ht .chk{padding:8px 0 2px;font-weight:700}
+details.steps{margin:0 0 4px 32px}
+details.steps>summary{cursor:pointer;color:var(--forest);font-size:14.5px;font-weight:600;padding:2px 0}
+details.steps ol{margin:6px 0 4px 20px;padding:0;font-size:15.5px;line-height:1.45}
+details.steps li{margin:3px 0}
+details.steps li strong{color:var(--forest)}
 </style>
 </head>
 <body>
@@ -190,7 +201,7 @@ details.entry[open]{border-color:var(--leaf)}
     <a class="btn btn-ghost btn-sm" id="courseTop" href="#" hidden><span><span class="long">Open the </span>course</span></a>
   </div>
 </header>
-<div id="demoBar" class="demo" hidden>Preview mode: nothing is saved to a server. Log in with any email and the passcode 123456.</div>
+<div id="demoBar" class="demo" hidden>Preview mode: nothing is saved to a server. Try “Just reporting” with any name, or “Pastoral staff” with Bong Baylon or Val Habagat.</div>
 
 <div id="nav"></div>
 <main id="app" aria-live="polite"><div class="loading">Loading…</div></main>
@@ -222,7 +233,8 @@ const IC = {
 };
 
 /* ===================== CORE (rarely changes) ===================== */
-const S = { view:'boot', authTab:'signup', tab:'', data:null, busy:false, err:'', info:'', focus:'' };
+const DEFAULT_COMMUNITIES = ['Real Men in Christ (Remix)', 'Kindred Hearts (KH)', 'One in Christ (OIC)', 'Crossroads', 'Real Life Youth (RLY)', 'Australian Surplus', 'Southridge', 'No Community Yet'];
+const S = { view:'boot', authTab:'reporter', tab:'', data:null, busy:false, err:'', info:'', focus:'', communities:null, form:{ name:'', community:'' } };
 const $app = document.getElementById('app'), $nav = document.getElementById('nav'), $toast = document.getElementById('toast');
 let deferredInstall = null;
 
@@ -230,10 +242,11 @@ const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<'
 const first = n => String(n||'').trim().split(/\s+/)[0] || 'friend';
 const greeting = () => { const h = new Date().getHours(); return h<12?'Good morning':h<18?'Good afternoon':'Good evening'; };
 
-function getSession(){ try{ return JSON.parse(localStorage.getItem('hw.session.personal-care-log')||'null'); }catch(e){ return null; } }
-function setSession(v){ try{ localStorage.setItem('hw.session.personal-care-log', JSON.stringify(v)); }catch(e){} }
-function clearSession(){ try{ localStorage.removeItem('hw.session.personal-care-log'); }catch(e){} }
-function cred(){ const s = getSession() || {}; return { email:s.email, passcode:s.passcode }; }
+const SESSION_KEY = 'hw.session.personal-care-log.v3';
+function getSession(){ try{ const s = JSON.parse(localStorage.getItem(SESSION_KEY)||'null'); return s && s.role && s.name ? s : null; }catch(e){ return null; } }
+function setSession(v){ try{ localStorage.setItem(SESSION_KEY, JSON.stringify(v)); }catch(e){} }
+function clearSession(){ try{ localStorage.removeItem(SESSION_KEY); }catch(e){} }
+function cred(){ const s = getSession() || {}; return { role:s.role, name:s.name, community:s.community }; }
 
 let toastT;
 function toast(msg){ $toast.textContent = msg; $toast.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(()=>$toast.classList.remove('show'), 2600); }
@@ -249,7 +262,7 @@ async function api(action, data){
     return { ok:false, error:'network', message:'We could not reach the server. Check your connection and try again.' };
   }
 }
-/* Call an authenticated action. Returns the response; when it carries a full state, adopt it. */
+/* Call an action as the person who is signed in. Returns the response; when it carries a full state, adopt it. */
 async function call(action, data){
   const r = await api(action, Object.assign(cred(), data || {}));
   if (r.ok && r.member) S.data = r;
@@ -263,47 +276,43 @@ function allTabs(){
   return t;
 }
 
+async function loadConfig(){
+  const r = await api('config');
+  if (r && r.ok && r.communities && r.communities.length) {
+    S.communities = r.communities;
+    const f = document.querySelector('form[data-form=enter]');
+    if (S.view === 'welcome' && (!f || !f.elements.name.value)) render();
+  }
+}
+
 async function boot(){
   document.getElementById('demoBar').hidden = !DEMO;
   if (HAS_COURSE) { const c = document.getElementById('courseTop'); c.hidden = false; c.href = CONFIG.COURSE_URL; c.target = '_blank'; c.rel = 'noopener'; }
   S.tab = APP_TABS[0].k;
-  if (!getSession()) { S.view = 'welcome'; return render(); }
+  if (!getSession()) { S.view = 'welcome'; render(); loadConfig(); return; }
   S.view = 'boot'; render();
   const r = await api('state', Object.assign(cred(), { visit:true }));
   if (r.ok) { S.data = r; S.verse = r.verse || null; S.view = 'app'; }
   else if (r.error === 'network') { S.view = 'app'; S.data = null; S.err = r.message; }
-  else { clearSession(); S.view = 'welcome'; S.err = r.error==='pending' ? '' : (r.message||''); }
+  else { clearSession(); S.view = 'welcome'; S.err = r.message || ''; loadConfig(); }
   render();
 }
 async function refresh(){ const r = await api('state', cred()); if (r.ok) { S.data = r; render(); } }
 
-async function doSignup(name, email){
-  S.busy = true; S.err = ''; render();
-  const r = await api('signup', { name, email });
+async function doEnter(role, name, community){
+  S.busy = true; S.err = ''; S.form = { name, community: community || '' }; render();
+  const r = await api('enter', { role, name, community });
   S.busy = false;
-  if (r.ok && r.status === 'pending') { S.view = 'pending'; S.pendingEmail = email; }
-  else if (r.ok) { S.authTab = 'login'; S.info = r.message || ''; }
-  else S.err = r.message || 'Something went wrong. Please try again.';
-  render();
+  if (r.ok) {
+    setSession({ role, name:r.member.name, community:r.member.community });
+    S.data = r; S.verse = r.verse || null; S.view = 'app'; S.tab = APP_TABS[0].k;
+    S.draft = null; S.planRows = null; S.editPlan = false; S.f = null;
+  } else S.err = r.message || 'Something went wrong. Please try again.';
+  render(); window.scrollTo(0,0);
 }
-async function doLogin(email, passcode){
-  S.busy = true; S.err = ''; S.info = ''; render();
-  const r = await api('login', { email, passcode });
-  S.busy = false;
-  if (r.ok) { setSession({ email: email.trim().toLowerCase(), passcode: passcode.trim() }); S.data = r; S.verse = r.verse || null; S.view = 'app'; S.tab = APP_TABS[0].k; }
-  else S.err = r.message || 'Could not log in. Please try again.';
-  render();
-}
-async function doResend(email){
-  if (!email) { S.err = 'Type your email first, then ask for the passcode again.'; return render(); }
-  const r = await api('resend', { email });
-  S.err = ''; S.info = r.message || 'If that email is approved, we have sent the passcode.'; render();
-}
-function logout(){ clearSession(); S.data = null; S.view = 'welcome'; S.authTab = 'login'; S.info = ''; S.err = ''; render(); window.scrollTo(0,0); }
-async function setOptIn(on){
-  S.data.member.emailOptIn = on;
-  const r = await api('setPrefs', Object.assign(cred(), { emailOptIn:on }));
-  toast(r.ok ? (on ? 'Emails are on' : 'Emails are off') : 'Could not save that setting');
+function logout(){
+  clearSession(); S.data = null; S.verse = null; S.draft = null; S.planRows = null; S.editPlan = false; S.f = null;
+  S.view = 'welcome'; S.err = ''; S.info = ''; S.form = { name:'', community:'' }; render(); window.scrollTo(0,0); loadConfig();
 }
 function openCourse(side){
   const url = CONFIG.COURSE_URL; if (!url) return;
@@ -319,7 +328,6 @@ function openCourse(side){
 function render(){
   if (S.view === 'boot') { $nav.innerHTML=''; $app.innerHTML = '<div class="loading">Loading…</div>'; return; }
   if (S.view === 'welcome') { $nav.innerHTML=''; $app.innerHTML = welcomeHTML(); return; }
-  if (S.view === 'pending') { $nav.innerHTML=''; $app.innerHTML = pendingHTML(); return; }
   if (!S.data) { $nav.innerHTML=''; $app.innerHTML = `<div class="app"><div class="card"><p class="err">${esc(S.err)}</p><button class="btn btn-primary" data-act="retry">Try again</button></div></div>`; return; }
   const tabs = allTabs();
   document.documentElement.style.setProperty('--ntabs', tabs.length);
@@ -330,7 +338,9 @@ function render(){
 }
 
 function welcomeHTML(){
-  const signup = S.authTab === 'signup';
+  const rep = S.authTab !== 'staff';
+  const comms = S.communities || DEFAULT_COMMUNITIES;
+  const f = S.form || { name:'', community:'' };
   return `<div class="wrap"><div class="welcome">
     <section class="intro" aria-labelledby="t">
       ${WELCOME.kicker ? `<p class="kicker">${esc(WELCOME.kicker)}</p>` : ''}
@@ -339,35 +349,21 @@ function welcomeHTML(){
       ${WELCOME.points.length ? `<ul class="points">${WELCOME.points.map(p=>`<li><span class="tick">${IC.check}</span><span>${esc(p)}</span></li>`).join('')}</ul>` : ''}
       ${HAS_COURSE ? `<button class="btn btn-ghost" data-act="course">Take the course alongside the app</button>` : ''}
     </section>
-    <section class="auth card" aria-label="Request access or log in">
+    <section class="auth card" aria-label="Get started">
+      <p class="who-q">Are you just reporting, or are you a member of the pastoral staff?</p>
       <div class="auth-tabs" role="tablist">
-        <button role="tab" aria-selected="${signup}" data-act="authtab" data-v="signup">Request access</button>
-        <button role="tab" aria-selected="${!signup}" data-act="authtab" data-v="login">Log in</button>
+        <button role="tab" aria-selected="${rep}" data-act="authtab" data-v="reporter">Just reporting</button>
+        <button role="tab" aria-selected="${!rep}" data-act="authtab" data-v="staff">Pastoral staff</button>
       </div>
       ${S.err ? `<p class="err" role="alert">${esc(S.err)}</p>` : ''}
-      ${S.info ? `<p class="ok-box" style="margin-bottom:14px">${esc(S.info)}</p>` : ''}
-      ${signup ? `
-      <form data-form="signup" novalidate>
-        <label class="f">Your name<input name="name" autocomplete="name" required></label>
-        <label class="f">Your email<input name="email" type="email" autocomplete="email" inputmode="email" required></label>
-        <button class="btn btn-primary" style="width:100%" ${S.busy?'disabled':''}>${S.busy?'Sending…':'Request access'}</button>
-        <p class="hint">${esc(WELCOME.approvalNote)}</p>
-      </form>` : `
-      <form data-form="login" novalidate>
-        <label class="f">Your email<input name="email" type="email" autocomplete="email" inputmode="email" required value="${esc((getSession()||{}).email||'')}"></label>
-        <label class="f">Passcode<input name="passcode" inputmode="numeric" autocomplete="one-time-code" required></label>
-        <button class="btn btn-primary" style="width:100%" ${S.busy?'disabled':''}>${S.busy?'Checking…':'Log in'}</button>
-        <p class="hint"><button type="button" class="link" data-act="resend">Email me my passcode again</button></p>
-      </form>`}
+      <form data-form="enter" novalidate>
+        <input type="hidden" name="role" value="${rep ? 'reporter' : 'staff'}">
+        <label class="f">Your name<input name="name" autocomplete="name" value="${esc(f.name)}" required></label>
+        ${rep ? `<label class="f">Your community<select name="community" required><option value="">Select your community…</option>${comms.map(c => `<option value="${esc(c)}" ${c === f.community ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : ''}
+        <button class="btn btn-primary" style="width:100%" ${S.busy?'disabled':''}>${S.busy?'One moment…':'Continue'}</button>
+        <p class="hint">${rep ? esc(WELCOME.reporterNote) : esc(WELCOME.staffNote)}</p>
+      </form>
     </section>
-  </div></div>`;
-}
-
-function pendingHTML(){
-  return `<div class="wrap" style="max-width:620px"><div class="card ok-box" style="padding:28px">
-    <h3>Request received</h3>
-    <p style="margin-bottom:18px">Thank you. Your request will be reviewed, and your passcode will be emailed to <strong>${esc(S.pendingEmail||'you')}</strong> once it is approved.</p>
-    <div class="row-b">${HAS_COURSE ? `<button class="btn btn-primary" data-act="course">Open the course</button>` : ''}<button class="btn btn-ghost" data-act="backwelcome">Back</button></div>
   </div></div>`;
 }
 
@@ -382,12 +378,12 @@ function courseHTML(){
 
 function youHTML(){
   const m = S.data.member, ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const where = m.isStaff ? (m.seesAll ? 'All communities' : (m.communities.length ? m.communities.join(', ') : 'No communities assigned yet')) : m.community;
   return `<h1 class="h1">You</h1>
     <div class="card stack">
-      <div><strong>${esc(m.name)}</strong><br><span class="p-note">${esc(m.email)}</span></div>
-      <label class="toggle"><input type="checkbox" data-act-input="optin" ${m.emailOptIn?'checked':''}><span><strong>Emails from this app</strong><br><span class="p-note">A friendly reminder a week after you make your plan, with an encouraging Scripture.</span></span></label>
+      <div><strong>${esc(m.name)}</strong><br><span class="p-note">${m.isStaff ? 'Pastoral staff' : 'Just reporting'} \u00b7 ${esc(where)}</span></div>
       ${deferredInstall ? `<div><button class="btn btn-ghost btn-sm" data-act="install">Install on this device</button></div>` : (ios ? `<p class="hint" style="margin:0">To install on iPhone or iPad: tap Share, then Add to Home Screen.</p>` : '')}
-      <div><button class="btn btn-ghost btn-sm" data-act="logout">Log out</button></div>
+      <div><button class="btn btn-ghost btn-sm" data-act="logout">Switch user</button></div>
     </div>
     <p class="helpline">Need help or have a challenge? Use the chat button to write to Pastor Bong.</p>`;
 }
@@ -396,11 +392,13 @@ function youHTML(){
 $app.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act, v = b.dataset.v;
-  if (a==='authtab') { S.authTab = v; S.err=''; S.info=''; render(); }
+  if (a==='authtab') {
+    const f = document.querySelector('form[data-form=enter]');
+    if (f) S.form = { name:f.elements.name.value, community:f.elements.community ? f.elements.community.value : S.form.community };
+    S.authTab = v; S.err=''; S.info=''; render();
+  }
   else if (a==='course') openCourse(false);
   else if (a==='coursesplit') openCourse(true);
-  else if (a==='backwelcome') { S.view='welcome'; render(); }
-  else if (a==='resend') { doResend(b.closest('form').elements.email.value.trim()); }
   else if (a==='logout') logout();
   else if (a==='retry') boot();
   else if (a==='install' && deferredInstall) { deferredInstall.prompt(); deferredInstall.userChoice.finally(()=>{ deferredInstall=null; render(); }); }
@@ -414,42 +412,57 @@ $nav.addEventListener('click', e => {
 $app.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target, t = f.dataset.form;
-  if (t==='signup') { const n = f.elements.name.value.trim(), m = f.elements.email.value.trim(); if (!n || !m) { S.err='Please enter your name and email.'; return render(); } doSignup(n, m); }
-  else if (t==='login') { const m = f.elements.email.value.trim(), p = f.elements.passcode.value.trim(); if (!m || !p) { S.err='Please enter your email and passcode.'; return render(); } doLogin(m, p); }
+  if (t==='enter') {
+    const role = f.elements.role.value, n = f.elements.name.value.trim(), c = f.elements.community ? f.elements.community.value : '';
+    S.form = { name:n, community:c };
+    if (!n) { S.err = 'Please enter your name.'; return render(); }
+    if (role === 'reporter' && !c) { S.err = 'Please choose your community.'; return render(); }
+    doEnter(role, n, c);
+  }
   else appSubmit(f);
 });
-$app.addEventListener('change', e => {
-  const t = e.target;
-  if (t.dataset.actInput==='optin') setOptIn(t.checked);
-  else appChange(t);
-});
+$app.addEventListener('change', e => appChange(e.target));
 
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; if (S.view==='app' && S.tab==='you') render(); });
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(()=>{}));
 }
 
-/* ---------- preview mode (no server): core actions + the app's own mock ---------- */
+/* ---------- preview mode (no server) ---------- */
+const MOCK_STAFF = { 'bong baylon':'all', 'val habagat':['Kindred Hearts (KH)','Real Men in Christ (Remix)'] };
+function mockIdentity(b){
+  const name = String(b.name||'').trim().replace(/\s+/g,' '), n = name.toLowerCase();
+  if (!name) return { err:{ ok:false, error:'name', message:'Please enter your name.' } };
+  if (b.role === 'staff') {
+    const s = MOCK_STAFF[n];
+    if (!s) return { err:{ ok:false, error:'not_staff', message:'We could not find that name on the pastoral staff list. Please check the spelling, or ask Pastor Bong to add you.' } };
+    const all = s === 'all';
+    return { M:{ role:'staff', name:name, community:'', key:'s|'+n, isStaff:true, isAdmin:n==='bong baylon', seesAll:all, communities: all ? DEFAULT_COMMUNITIES.slice() : s } };
+  }
+  if (b.role === 'reporter') {
+    const c = DEFAULT_COMMUNITIES.filter(x => x === b.community)[0];
+    if (!c) return { err:{ ok:false, error:'community', message:'Please choose your community.' } };
+    return { M:{ role:'reporter', name:name, community:c, key:'r|'+n+'|'+c.toLowerCase(), isStaff:false, isAdmin:false, seesAll:false, communities:[c] } };
+  }
+  return { err:{ ok:false, error:'role', message:'Please choose whether you are just reporting or on the pastoral staff.' } };
+}
 function mock(b){
-  const key = 'app.demo.personal-care-log';
+  const key = 'app.demo.personal-care-log.v3';
   let db; try{ db = JSON.parse(localStorage.getItem(key)||'null'); }catch(e){}
-  db = db || { name:'Friend', opt:true, app:{} };
+  db = db || { app:{} };
   const save = () => { try{ localStorage.setItem(key, JSON.stringify(db)); }catch(e){} };
-  const state = email => Object.assign({ ok:true, member:{ name:db.name, email:email||'demo@example.com', role:'member', isAdmin:false, emailOptIn:db.opt } }, appMockState(db.app));
   return new Promise(res => setTimeout(() => {
-    switch(b.action){
-      case 'signup': return res({ ok:true, status:'pending' });
-      case 'resend': return res({ ok:true, message:'If that email is approved, we have sent the passcode to it.' });
-      case 'login': case 'state':
-        if (String(b.passcode)!=='123456') return res({ ok:false, error:'auth', message:'That email and passcode do not match.' });
-        if (b.action==='login' && b.email && db.name==='Friend') { db.name = (b.email.split('@')[0]||'Friend').replace(/^./,c=>c.toUpperCase()); save(); }
-        if (b.action==='login' || b.visit===true) { db.app.visits = (db.app.visits||0) + 1; save(); }
-        return res(state(b.email));
-      case 'setPrefs': db.opt = !!b.emailOptIn; save(); return res({ ok:true });
+    if (b.action === 'config') return res({ ok:true, communities:DEFAULT_COMMUNITIES });
+    const id = mockIdentity(b); if (id.err) return res(id.err);
+    const M = id.M;
+    const state = () => Object.assign({ ok:true, member:M, communities:DEFAULT_COMMUNITIES }, appMockState(db.app, M));
+    if (b.action === 'enter' || b.action === 'state') {
+      if (b.action === 'enter' || b.visit === true) { db.app.visitsBy = db.app.visitsBy || {}; db.app.visitsBy[M.key] = (db.app.visitsBy[M.key]||0) + 1; save(); }
+      return res(state());
     }
-    const r = appMock(b, db.app);
+    const r = appMock(b, db.app, M);
     save();
-    res(r === undefined ? { ok:false, error:'unknown_action' } : (r.ok && r.stateChanged ? state(b.email) : r));
+    res(r === undefined ? { ok:false, error:'unknown_action' } : (r.ok && r.stateChanged ? state() : r));
   }, 120));
 }
 
@@ -467,10 +480,11 @@ const WELCOME = {
   lead: 'Keep a simple record of the people you mentor, coach, counsel, and disciple, and plan who you will care for next.',
   points: [
     'Record each time you give care, with the follow-through you want to remember',
-    'See who you have cared for recently and plan the week ahead',
-    'Receive an encouraging Scripture every time you open the app, and a gentle reminder after a week',
+    'Plan who you will care for in the coming week',
+    'Receive an encouraging Scripture every time you open the app',
   ],
-  approvalNote: 'Each request is reviewed by Pastor Bong. After approval, your passcode is emailed to you.',
+  reporterNote: 'No passcode needed. You will see your own reports and your plan for the week.',
+  staffNote: 'No passcode needed. Your name must be on the pastoral staff list.',
 };
 const COURSE_BLURB = '';
 
@@ -545,16 +559,34 @@ function guideHTML(key){
     `<div class="gv">${esc(g.verse)}</div><div class="gtip">Tip: record your next step in the Follow-through field below.</div>`;
 }
 
-const PROCESSING_URL = 'https://rlccphil.github.io/processing-sessions';
-function discipleHintHTML(){
-  return `<div class="gt">Discipling \u2014 one more step</div><div class="gg">Since you are discipling someone, please also fill out the Processing Sessions form.</div>` +
-    `<a class="btn btn-ghost btn-sm" style="margin-top:6px" href="${PROCESSING_URL}" target="_blank" rel="noopener">Open the Processing Sessions form</a>`;
+/* ---------- types of help, each with its steps ---------- */
+const HELP_TYPES = [
+  { name:'CARE', steps:['Check-in','Ask relevant questions','Respond with empathy','Encourage faithfulness'] },
+  { name:'COUNSEL', steps:['Care for the counselee','Obtain clarity about presenting problem','Understand the root causes','Navigate possible hindrances or excuses','Speak the truth in love','Empower personal responsibility','Let go and let God'] },
+  { name:'BUILD (Discipleship)', steps:['Begin discipling relationship','Understand their learning needs','Instruct them according to their learning style','Love them unconditionally but firmly','Direct them toward spiritual maturity'] },
+  { name:'DEPLOY', steps:['Discover their ministry calling','Equip them for ministry','Process them for onboarding','Launch them with prayer','Oversee their initial progress','Yield responsibility to the ministry leader'] },
+  { name:'COACH', steps:['Create safety','Obtain current information','Acknowledge and affirm','Create a goal and a plan','Hold accountable for follow-through'] },
+  { name:'PEACE Process', steps:['Problem behavior','Emotions involved','Assessment of motives','Confession and forgiveness','Encouragement for the future'] },
+  { name:'RESTORE (Loving Intervention)', steps:['Recognize corporate responsibility','Examine the facts','Speak to those who will be affected','Talk to the person concerned','Obtain confession and repentance','Require reconciliation and restitution (if necessary)','Equip toward full restoration'] },
+];
+const FU_STATUS = [['Open','Open (still ongoing)'],['Closed','Closed (already resolved)']];
+
+function typeRowHTML(t, D){
+  return `<div class="ht"><label class="chk"><input type="checkbox" name="helpType" value="${esc(t.name)}" ${D.helpTypes.indexOf(t.name) > -1 ? 'checked' : ''}>${esc(t.name)}</label>
+    <details class="steps"><summary>What this involves</summary><ol>${t.steps.map(s => `<li><strong>${esc(s.charAt(0))}</strong>${esc(s.slice(1))}</li>`).join('')}</ol></details></div>`;
 }
 
+/* ---------- links suggested for certain types of help ---------- */
+const PROCESSING_URL = 'https://rlccphil.github.io/processing-sessions';
 const MULTIPLY_URL = 'https://rlccphil.github.io/leadership-multiplication/';
-const hasMentorType = types => types.indexOf('Mentoring') > -1 || types.indexOf('Coaching') > -1;
+const isBuild = t => /^BUILD/.test(t) || t === 'Discipling';
+const isCoach = t => /^COACH/.test(t) || t === 'Mentoring' || t === 'Coaching';
+function discipleHintHTML(){
+  return `<div class="gt">Discipleship \u2014 one more step</div><div class="gg">Since you are discipling someone, please also fill out the Processing Sessions form.</div>` +
+    `<a class="btn btn-ghost btn-sm" style="margin-top:6px" href="${PROCESSING_URL}" target="_blank" rel="noopener">Open the Processing Sessions form</a>`;
+}
 function mentorHintHTML(){
-  return `<div class="gt">Mentoring and coaching \u2014 a helpful resource</div><div class="gg">As you mentor or coach this person, you may find the Leadership Multiplication app helpful.</div>` +
+  return `<div class="gt">Coaching \u2014 a helpful resource</div><div class="gg">As you coach or mentor this person, you may find the Leadership Multiplication app helpful.</div>` +
     `<a class="btn btn-ghost btn-sm" style="margin-top:6px" href="${MULTIPLY_URL}" target="_blank" rel="noopener">Open Leadership Multiplication</a>`;
 }
 
@@ -567,9 +599,7 @@ function recentPeople(mine){
   return out.slice(0, 6);
 }
 
-function homeHTML(){
-  const d = S.data, m = d.member, mine = (d.entries || []).filter(e => e.mine);
-  const v = S.verse;
+function recentHTML(mine){
   const cutoff = dayNum(today()) - 30;
   const last30 = mine.filter(e => dayNum(e.activityDate) >= cutoff);
   const people30 = new Set(last30.map(e => normName(e.personHelped))).size;
@@ -577,8 +607,7 @@ function homeHTML(){
   const sum = last30.length
     ? `In the last 30 days you recorded ${last30.length} ${last30.length === 1 ? 'report' : 'reports'} about ${people30} ${people30 === 1 ? 'person' : 'people'}. Thank you for caring.`
     : (mine.length ? 'It has been a little while since your last report. Here is who you cared for most recently.' : 'Once you record your first report, the people you have cared for will appear here.');
-
-  const recentHTML = recent.length ? `<ul class="list">${recent.map(e => {
+  const list = recent.length ? `<ul class="list">${recent.map(e => {
       const fu = e.followUpDate && e.status !== 'Closed' ? `<span class="p-note">Follow-up: ${esc(fmtDate(e.followUpDate))}${e.followUpDate < today() ? ' (past due)' : ''}</span>` : '';
       return `<li class="item"><div><span class="nm"><strong>${esc(e.personHelped)}</strong></span>
         <span class="p-note">${esc(fmtDate(e.activityDate))} (${esc(ago(e.activityDate))}) \u00b7 ${esc(e.helpTypes.join(', '))}</span>
@@ -586,20 +615,34 @@ function homeHTML(){
         <button class="link" data-act="reportFor" data-v="${esc(e.personHelped)}">Report again</button></li>`;
     }).join('')}</ul>`
     : `<div class="empty">No reports yet. When you are ready, record your first one in the Report tab.</div>`;
+  return `<h2 class="sec" style="margin-top:8px">Who you have cared for recently</h2><p class="sec-sub">${esc(sum)}</p>${list}`;
+}
 
+function planAge(plan){ return Math.round(dayNum(today()) - dayNum(plan.created.slice(0,10))); }
+
+// There is no email on file, so the weekly reminder appears here on the home page instead.
+function reminderHTML(){
+  const p = S.data.plan; if (!p) return '';
+  const open = p.people.filter(x => !x.done);
+  if (planAge(p) < 7 || !open.length) return '';
+  return `<div class="ok-box" style="margin:0 0 8px"><h3>A gentle reminder</h3>
+    <p>It has been a week since you made your plan. Please report how it went with ${open.map(x => esc(x.person)).join(', ')}.</p>
+    <div class="row-b" style="margin-top:12px"><button class="btn btn-primary btn-sm" data-act="reportFor" data-v="${esc(open[0].person)}">Report now</button></div></div>`;
+}
+
+function homeHTML(){
+  const d = S.data, m = d.member, mine = (d.entries || []).filter(e => e.mine), v = S.verse;
   return `<h1 class="h1">${greeting()}, ${esc(first(m.name))}.</h1>
     ${v ? `<figure class="verse"><blockquote>\u201c${esc(v.text)}\u201d</blockquote><figcaption>${esc(v.ref)} \u00b7 paraphrased</figcaption></figure>` : ''}
-    <h2 class="sec" style="margin-top:8px">Who you have cared for recently</h2>
-    <p class="sec-sub">${esc(sum)}</p>
-    ${recentHTML}
+    ${reminderHTML()}
+    ${m.isStaff ? recentHTML(mine) : ''}
     ${planHTML()}
     ${rosterList()}`;
 }
 
 function planHTML(){
   const plan = S.data.plan;
-  const age = plan ? Math.round(dayNum(today()) - dayNum(plan.created.slice(0,10))) : 0;
-  const stale = plan && age >= 7;
+  const stale = plan && planAge(plan) >= 7;
   const showForm = !plan || S.editPlan || stale;
   let out = '';
   if (plan) {
@@ -621,7 +664,7 @@ function planHTML(){
           ${S.planRows.length > 1 ? `<button type="button" class="link rm" data-act="planDel" data-v="${i}">Remove</button>` : ''}</div>`).join('')}</div>
         <div class="row-b"><button type="button" class="btn btn-ghost btn-sm" data-act="planAdd">Add another person</button></div>
         <div class="row-b"><button class="btn btn-primary">Save my plan</button>${S.editPlan ? `<button type="button" class="btn btn-ghost" data-act="planCancel">Cancel</button>` : ''}</div>
-        <p class="hint" style="margin:0">About a week after you save your plan, we will send you a friendly email reminder to report how it went, with a Scripture to encourage you. \u201cNot this week\u201d is always an acceptable answer. You can turn emails off under You.</p>
+        <p class="hint" style="margin:0">A week from now, this page will gently remind you to report how it went. \u201cNot this week\u201d is always an acceptable answer.</p>
       </form>`;
   }
   return out;
@@ -633,36 +676,46 @@ function readPlanRows(root){
 
 /* ---------- REPORT (entry form) ---------- */
 function newDraft(pre){
-  const d = S.data;
-  return Object.assign({ entryId:'', helper:d.member.name, personHelped:'', personStatus:'', helpTypes:[], activityDate:today(), topic:'', summary:'',
-    followThrough:'', followUpDate:'', status:(d.statusOptions || ['Open'])[0], confidential:false, back:'home' }, pre || {});
+  const m = S.data.member;
+  return Object.assign({ entryId:'', helper:m.name, community: m.isStaff ? (m.communities.length === 1 ? m.communities[0] : '') : m.community,
+    personHelped:'', personStatus:'', helpTypes:[], activityDate:today(), topic:'', summary:'', followThrough:'', followUpDate:'', status:'Open', confidential:false, back:'home' }, pre || {});
 }
 function opts(list, cur, blank){
   return (blank ? `<option value="">${esc(blank)}</option>` : '') + list.map(o => `<option value="${esc(o)}" ${o === cur ? 'selected' : ''}>${esc(o)}</option>`).join('');
 }
 function reportHTML(){
-  const d = S.data;
+  const d = S.data, m = d.member;
   if (!S.draft) S.draft = newDraft();
   const D = S.draft, editing = !!D.entryId;
+  const extra = D.helpTypes.filter(x => !HELP_TYPES.some(t => t.name === x));
   return `<h1 class="h1">${editing ? 'Edit your report' : 'Report'}</h1>
-    <p class="lead2">${editing ? 'Update the details below.' : 'Record the care you gave. A few honest sentences are plenty.'}</p>
+    <p class="lead2">${editing ? 'Update the details below.' : 'Record the care you gave. A few honest highlights are plenty.'}</p>
     <form class="card" data-form="entry" novalidate>
       <label class="f">Your Name<input name="helper" value="${esc(D.helper)}" autocomplete="name" required></label>
+      ${m.isStaff
+        ? `<label class="f">Community<select name="community" required>${opts(d.communities || [], D.community, 'Select the community\u2026')}</select></label>`
+        : `<div class="f"><span style="display:block;font-weight:600;font-size:15px;margin-bottom:6px">Community</span><div class="ro">${esc(m.community)}</div></div>`}
       <label class="f">Person You Helped Recently<input name="personHelped" list="rosterList" value="${esc(D.personHelped)}" autocomplete="off" placeholder="Type or choose a name" required></label>
       <label class="f">Status<select name="personStatus">${opts(d.personStatusOptions || [], D.personStatus, 'Select status\u2026')}</select></label>
       <div id="statusGuide" class="guide ${STATUS_GUIDES[D.personStatus] ? 'show' : ''}" aria-live="polite">${guideHTML(D.personStatus)}</div>
-      <fieldset class="f"><legend>Type of Help</legend>${(d.helpTypes || []).map(t => `<label class="chk"><input type="checkbox" name="helpType" value="${esc(t)}" ${D.helpTypes.indexOf(t) > -1 ? 'checked' : ''}>${esc(t)}</label>`).join('')}</fieldset>
-      <div id="mentorHint" class="guide ${hasMentorType(D.helpTypes) ? 'show' : ''}">${mentorHintHTML()}</div>
-      <div id="discipleHint" class="guide ${D.helpTypes.indexOf('Discipling') > -1 ? 'show' : ''}">${discipleHintHTML()}</div>
+      <fieldset class="f"><legend>Type of Help</legend>
+        ${HELP_TYPES.map(t => typeRowHTML(t, D)).join('')}
+        ${extra.map(x => `<div class="ht"><label class="chk"><input type="checkbox" name="helpType" value="${esc(x)}" checked>${esc(x)}</label></div>`).join('')}
+      </fieldset>
+      <div id="mentorHint" class="guide ${D.helpTypes.some(isCoach) ? 'show' : ''}">${mentorHintHTML()}</div>
+      <div id="discipleHint" class="guide ${D.helpTypes.some(isBuild) ? 'show' : ''}">${discipleHintHTML()}</div>
       <label class="f">Date<input name="activityDate" type="date" value="${esc(D.activityDate)}" required></label>
       <label class="f">Topic (optional)<input name="topic" value="${esc(D.topic)}" maxlength="200" autocomplete="off"></label>
-      <label class="f">Summary<textarea name="summary" rows="4" required placeholder="What happened? What did you talk about or do together?">${esc(D.summary)}</textarea></label>
+      <label class="f">Short Summary
+        <span class="p-note" style="display:block;margin:2px 0 6px">Just the highlights or bullet points of what happened. No need to write the full narrative.</span>
+        <textarea name="summary" rows="4" required placeholder="\u2022 What we talked about\n\u2022 What we decided or prayed for">${esc(D.summary)}</textarea></label>
       <label class="f">Follow-through (optional)<textarea name="followThrough" rows="2" placeholder="What will you do next?">${esc(D.followThrough)}</textarea></label>
       <div class="two">
         <label class="f">Follow-up date (optional)<input name="followUpDate" type="date" value="${esc(D.followUpDate)}"></label>
-        <label class="f">Follow-up status<select name="status">${opts(d.statusOptions || [], D.status)}</select></label>
+        <label class="f">Follow-up status<select name="status">${FU_STATUS.map(o => `<option value="${o[0]}" ${o[0] === D.status ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label>
       </div>
-      <label class="toggle" style="margin:4px 0 18px"><input type="checkbox" name="confidential" ${D.confidential ? 'checked' : ''}><span><strong>Mark as confidential</strong><br><span class="p-note">Use this for sensitive or counseling matters. Only you and the app administrator can see the details of this report.</span></span></label>
+      <p class="p-note" style="margin:-6px 0 14px">Please choose <strong>Open</strong> if the care is still ongoing, or <strong>Closed</strong> if it is already resolved.</p>
+      <label class="toggle" style="margin:4px 0 18px"><input type="checkbox" name="confidential" ${D.confidential ? 'checked' : ''}><span><strong>Mark as confidential</strong><br><span class="p-note">Use this for sensitive or counseling matters. Only pastoral staff can view the details of a confidential report, so you will not see them again after saving.</span></span></label>
       <div class="row-b"><button class="btn btn-primary">${editing ? 'Save changes' : 'Save report'}</button>${editing ? `<button type="button" class="btn btn-ghost" data-act="cancelEdit">Cancel</button>` : ''}</div>
     </form>
     ${rosterList()}`;
@@ -672,28 +725,38 @@ function captureDraft(f){
   D.helper = x.helper.value; D.personHelped = x.personHelped.value; D.personStatus = x.personStatus.value; D.activityDate = x.activityDate.value;
   D.topic = x.topic.value; D.summary = x.summary.value; D.followThrough = x.followThrough.value; D.followUpDate = x.followUpDate.value;
   D.status = x.status.value; D.confidential = x.confidential.checked;
+  if (x.community) D.community = x.community.value;
   D.helpTypes = Array.from(f.querySelectorAll('input[name=helpType]:checked')).map(i => i.value);
 }
 
 /* ---------- LOG ---------- */
-S.f = { person:'', helper:'', type:'', status:'', stage:'', from:'', to:'' };
+const emptyFilter = () => ({ person:'', helper:'', community:'', type:'', status:'', stage:'', from:'', to:'' });
+const F = () => S.f || (S.f = emptyFilter());
 function filtered(){
-  const f = S.f, p = normName(f.person), h = normName(f.helper);
+  const f = F(), p = normName(f.person), h = normName(f.helper);
   return ((S.data && S.data.entries) || []).filter(e =>
     (!p || normName(e.personHelped).indexOf(p) > -1) && (!h || normName(e.helper).indexOf(h) > -1) &&
+    (!f.community || e.community === f.community) &&
     (!f.type || e.helpTypes.indexOf(f.type) > -1) && (!f.status || e.status === f.status) && (!f.stage || e.personStatus === f.stage) &&
     (!f.from || e.activityDate >= f.from) && (!f.to || e.activityDate <= f.to));
 }
+function uniq(a){ return a.filter((x,i) => x && a.indexOf(x) === i); }
 function logHTML(){
-  const d = S.data, admin = d.member.isAdmin, list = filtered(), f = S.f;
+  const d = S.data, m = d.member, list = filtered(), f = F();
+  const typeList = uniq(HELP_TYPES.map(t => t.name).concat([].concat.apply([], (d.entries || []).map(e => e.helpTypes))));
+  const statusList = uniq(['Open','Closed'].concat((d.entries || []).map(e => e.status)));
+  const showComm = m.isStaff && (m.seesAll || m.communities.length > 1);
+  const lead = !m.isStaff ? 'These are your own reports. Pastoral staff can read the details of confidential ones.'
+    : (m.seesAll ? 'Reports from every community.' : (m.communities.length ? 'Reports from your communities: ' + m.communities.join(', ') + '.' : 'You have not been given a community yet. You will see your own reports.'));
   return `<h1 class="h1">Log</h1>
-    <p class="lead2">${admin ? 'You can see everyone\u2019s reports.' : 'Your reports are private to you.'}</p>
+    <p class="lead2">${esc(lead)}</p>
     <form class="filters card" data-form="filter" novalidate>
       <input name="person" placeholder="Person helped" value="${esc(f.person)}" aria-label="Person helped" autocomplete="off">
-      ${admin ? `<input name="helper" placeholder="Helper" value="${esc(f.helper)}" aria-label="Helper" autocomplete="off">` : ''}
-      <div class="two"><select name="type" aria-label="Type of help">${opts(d.helpTypes || [], f.type, 'Any type')}</select>
+      ${m.isStaff ? `<input name="helper" placeholder="Helper" value="${esc(f.helper)}" aria-label="Helper" autocomplete="off">` : ''}
+      ${showComm ? `<select name="community" aria-label="Community">${opts(m.seesAll ? (d.communities || []) : m.communities, f.community, 'Any community')}</select>` : ''}
+      <div class="two"><select name="type" aria-label="Type of help">${opts(typeList, f.type, 'Any type')}</select>
         <select name="stage" aria-label="Status">${opts(d.personStatusOptions || [], f.stage, 'Any status (stage)')}</select></div>
-      <select name="status" aria-label="Follow-up status">${opts(d.statusOptions || [], f.status, 'Any follow-up status')}</select>
+      <select name="status" aria-label="Follow-up status">${opts(statusList, f.status, 'Any follow-up status')}</select>
       <div class="two"><input name="from" type="date" value="${esc(f.from)}" aria-label="From date"><input name="to" type="date" value="${esc(f.to)}" aria-label="To date"></div>
       <div class="row-b"><button class="btn btn-primary btn-sm">Search</button><button type="button" class="btn btn-ghost btn-sm" data-act="clearFilter">Clear</button></div>
     </form>
@@ -701,14 +764,15 @@ function logHTML(){
     ${list.length ? `<div class="stack">${list.map(entryHTML).join('')}</div>` : `<div class="empty">No reports match. Try clearing the filters, or record a new report.</div>`}`;
 }
 function entryHTML(e){
-  const d = S.data, canEdit = e.mine || d.member.isAdmin;
+  const m = S.data.member;
   const row = (k, v) => v ? `<div class="k">${k}</div><p>${esc(v)}</p>` : '';
   return `<details class="entry"><summary>
       <div class="who"><div class="nm">${esc(e.helper)} \u2192 ${esc(e.personHelped)}</div><span class="p-note" style="white-space:nowrap">${esc(fmtDate(e.activityDate))}</span></div>
-      <div class="badges">${e.personStatus ? badge(e.personStatus,'stage') : ''}${e.helpTypes.map(t => badge(t)).join('')}${e.status ? badge(e.status, e.status === 'Closed' ? '' : 'warn') : ''}${e.confidential ? badge('Confidential','lock') : ''}</div>
+      <div class="badges">${m.isStaff && e.community ? badge(e.community) : ''}${e.personStatus ? badge(e.personStatus,'stage') : ''}${e.helpTypes.map(t => badge(t)).join('')}${e.status ? badge(e.status, e.status === 'Closed' ? '' : 'warn') : ''}${e.confidential ? badge('Confidential','lock') : ''}</div>
     </summary>
-    <div class="ebody">${row('Topic', e.topic)}${row('Summary', e.summary)}${row('Follow-through', e.followThrough)}${e.followUpDate ? row('Follow-up date', fmtDate(e.followUpDate)) : ''}
-      ${canEdit ? `<div class="row-b" style="margin-top:14px"><button class="btn btn-ghost btn-sm" data-act="editEntry" data-id="${esc(e.entryId)}">Edit</button><button class="btn btn-ghost btn-sm" style="color:var(--danger);box-shadow:inset 0 0 0 2px var(--danger)" data-act="deleteEntry" data-id="${esc(e.entryId)}">Delete</button></div>` : ''}
+    <div class="ebody">${e.detailsHidden ? `<p class="p-note">Confidential. Only pastoral staff can view the details of this report.</p>` :
+      `${row('Topic', e.topic)}${row('Short summary', e.summary)}${row('Follow-through', e.followThrough)}${e.followUpDate ? row('Follow-up date', fmtDate(e.followUpDate)) : ''}`}
+      ${(e.canEdit || e.canDelete) ? `<div class="row-b" style="margin-top:14px">${e.canEdit ? `<button class="btn btn-ghost btn-sm" data-act="editEntry" data-id="${esc(e.entryId)}">Edit</button>` : ''}${e.canDelete ? `<button class="btn btn-ghost btn-sm" style="color:var(--danger);box-shadow:inset 0 0 0 2px var(--danger)" data-act="deleteEntry" data-id="${esc(e.entryId)}">Delete</button>` : ''}</div>` : ''}
     </div></details>`;
 }
 
@@ -721,14 +785,15 @@ function barsHTML(rows){
   return `<div class="bars">${rows.map(r => `<div><div class="bar-l"><span>${esc(r[0])}</span><strong>${r[1]}</strong></div><div class="bar"><span style="width:${Math.round(r[1]/max*100)}%"></span></div></div>`).join('')}</div>`;
 }
 function statsHTML(){
-  const d = S.data, admin = d.member.isAdmin;
+  const d = S.data, m = d.member, admin = m.isAdmin;
   const cutoff = S.statDays ? dayNum(today()) - S.statDays : -Infinity;
   const es = (d.entries || []).filter(e => dayNum(e.activityDate) >= cutoff);
   const people = new Set(es.map(e => normName(e.personHelped))).size;
   const openFu = es.filter(e => e.status && e.status !== 'Closed').length;
   const range = [[7,'Last 7 days'],[30,'Last 30 days'],[90,'Last 90 days'],[365,'Last year'],[0,'All time']];
+  const lead = admin ? 'Across all communities.' : (m.isStaff ? 'Across your communities.' : 'Across your own reports.');
   return `<h1 class="h1">Stats</h1>
-    <p class="lead2">${admin ? 'Across everyone\u2019s reports.' : 'Across your own reports.'}</p>
+    <p class="lead2">${esc(lead)}</p>
     <label class="f"><select data-stat-range aria-label="Time range">${range.map(r => `<option value="${r[0]}" ${S.statDays === r[0] ? 'selected' : ''}>${r[1]}</option>`).join('')}</select></label>
     <div class="stat-grid"><div class="stat"><b>${es.length}</b><span>Reports</span></div><div class="stat"><b>${people}</b><span>People</span></div><div class="stat"><b>${openFu}</b><span>Not closed</span></div></div>
     <h2 class="sec">By type of help</h2>${barsHTML(countBy(es, e => e.helpTypes))}
@@ -751,9 +816,9 @@ async function appClick(act, el){
   else if (act === 'planEdit') { S.editPlan = true; S.planRows = null; render(); }
   else if (act === 'planCancel') { S.editPlan = false; S.planRows = null; render(); }
   else if (act === 'editEntry') {
-    const e = (S.data.entries || []).filter(x => x.entryId === id)[0]; if (!e) return;
-    S.draft = Object.assign(newDraft(), { entryId:e.entryId, helper:e.helper, personHelped:e.personHelped, personStatus:e.personStatus, helpTypes:e.helpTypes.slice(),
-      activityDate:e.activityDate, topic:e.topic, summary:e.summary, followThrough:e.followThrough, followUpDate:e.followUpDate, status:e.status, confidential:e.confidential, back:'log' });
+    const e = (S.data.entries || []).filter(x => x.entryId === id)[0]; if (!e || !e.canEdit) return;
+    S.draft = Object.assign(newDraft(), { entryId:e.entryId, helper:e.helper, community:e.community || newDraft().community, personHelped:e.personHelped, personStatus:e.personStatus, helpTypes:e.helpTypes.slice(),
+      activityDate:e.activityDate, topic:e.topic, summary:e.summary, followThrough:e.followThrough, followUpDate:e.followUpDate, status:e.status === 'Closed' ? 'Closed' : 'Open', confidential:e.confidential, back:'log' });
     S.tab = 'new'; render(); toTop();
   }
   else if (act === 'cancelEdit') { const back = S.draft && S.draft.back || 'home'; S.draft = null; S.tab = back; render(); toTop(); }
@@ -762,14 +827,14 @@ async function appClick(act, el){
     const r = await call('deleteEntry', { entryId:id });
     if (r.ok) { toast('Report deleted'); render(); } else toast(r.message || 'Could not delete that.');
   }
-  else if (act === 'clearFilter') { S.f = { person:'', helper:'', type:'', status:'', stage:'', from:'', to:'' }; render(); }
+  else if (act === 'clearFilter') { S.f = emptyFilter(); render(); }
 }
 
 async function appSubmit(f){
   const t = f.dataset.form, btn = f.querySelector('button:not([type=button])');
   if (t === 'filter') {
-    const x = f.elements;
-    S.f = { person:x.person.value, helper:x.helper ? x.helper.value : '', type:x.type.value, status:x.status.value, stage:x.stage.value, from:x.from.value, to:x.to.value };
+    const x = f.elements, g = n => x[n] ? x[n].value : '';
+    S.f = { person:g('person'), helper:g('helper'), community:g('community'), type:g('type'), status:g('status'), stage:g('stage'), from:g('from'), to:g('to') };
     return render();
   }
   if (t === 'plan') {
@@ -777,14 +842,15 @@ async function appSubmit(f){
     if (!people.length) return toast('Please add at least one person.');
     if (btn) btn.disabled = true;
     const r = await call('savePlan', { people });
-    if (r.ok) { S.editPlan = false; S.planRows = null; toast('Plan saved. We will send a friendly reminder in a week.'); render(); }
+    if (r.ok) { S.editPlan = false; S.planRows = null; toast('Plan saved. Thank you for caring.'); render(); }
     else { if (btn) btn.disabled = false; toast(r.message || 'Could not save your plan.'); }
     return;
   }
   if (t === 'entry') {
     captureDraft(f);
-    const D = S.draft;
+    const D = S.draft, m = S.data.member;
     if (!D.helper.trim()) return toast('Please enter your name.');
+    if (m.isStaff && !D.community) return toast('Please choose the community.');
     if (!D.personHelped.trim()) return toast('Please enter the person you helped.');
     if (!D.personStatus) return toast('Please choose a Status.');
     if (!D.helpTypes.length) return toast('Please choose at least one type of help.');
@@ -804,9 +870,9 @@ function appChange(el){
     captureDraft(f);
     if (el.name === 'helpType') {
       const h = document.getElementById('discipleHint');
-      if (h) h.classList.toggle('show', S.draft.helpTypes.indexOf('Discipling') > -1);
-      const m = document.getElementById('mentorHint');
-      if (m) m.classList.toggle('show', hasMentorType(S.draft.helpTypes));
+      if (h) h.classList.toggle('show', S.draft.helpTypes.some(isBuild));
+      const mh = document.getElementById('mentorHint');
+      if (mh) mh.classList.toggle('show', S.draft.helpTypes.some(isCoach));
     }
     if (el.name === 'personStatus') {
       const g = document.getElementById('statusGuide');
@@ -816,7 +882,7 @@ function appChange(el){
 }
 function appTabOpened(k){}
 
-/* ---------- preview mode ---------- */
+/* ---------- preview mode data ---------- */
 const MOCK_VERSES = [
   { ref:'Galatians 6:2', text:'Carry one another\u2019s burdens, and in this way you fulfill the law of Christ.' },
   { ref:'1 Thessalonians 5:11', text:'Keep encouraging one another and building each other up, just as you are already doing.' },
@@ -825,36 +891,57 @@ const MOCK_VERSES = [
 function mockSeed(app){
   if (app.seeded) return;
   const t = new Date(), iso = n => new Date(t.getTime() - n*864e5).toISOString().slice(0,10);
+  const KH = 'Kindred Hearts (KH)', RM = 'Real Men in Christ (Remix)', SR = 'Southridge';
+  const mk = (id, helper, key, community, person, n, types, summary, conf, stage, status) => ({ entryId:id, loggedAt:iso(n), helper:helper, ownerKey:key, community:community, personHelped:person,
+    activityDate:iso(n), helpTypes:types, topic:'', summary:summary, followThrough:'', followUpDate:'', status:status, confidential:conf, personStatus:stage });
   app.entries = [
-    { entryId:'e1', loggedAt:iso(2), helper:'You', personHelped:'Gerald Banila', activityDate:iso(2), helpTypes:['Coaching'], topic:'Ministry update', summary:'Talked about how his community group is going and what next step he can take.', followThrough:'Check in after the weekend.', followUpDate:iso(-5), status:'Follow-up Scheduled', confidential:false, personStatus:'Worker', mine:true },
-    { entryId:'e2', loggedAt:iso(6), helper:'You', personHelped:'Angielyn Landero', activityDate:iso(6), helpTypes:['Counseling','Discipling'], topic:'', summary:'Private conversation.', followThrough:'', followUpDate:'', status:'Open', confidential:true, personStatus:'Convert', mine:true },
-    { entryId:'e3', loggedAt:iso(15), helper:'You', personHelped:'Mark Santos', activityDate:iso(15), helpTypes:['Mentoring'], topic:'Leadership', summary:'Coffee and a talk about leading his Circle.', followThrough:'', followUpDate:'', status:'Closed', confidential:false, personStatus:'Leader', mine:true },
+    mk('e1','Maria Cruz','r|maria cruz|kindred hearts (kh)',KH,'Gerald Banila',2,['COACH'],'\u2022 Talked about his group\n\u2022 Next step: lead one meeting',false,'Worker','Open'),
+    mk('e2','Maria Cruz','r|maria cruz|kindred hearts (kh)',KH,'Angielyn Landero',6,['COUNSEL','CARE'],'Private matter.',true,'Convert','Open'),
+    mk('e3','Ben Reyes','r|ben reyes|southridge',SR,'Mark Santos',9,['BUILD (Discipleship)'],'\u2022 First discipling meeting',false,'Convert','Closed'),
+    mk('e4','Val Habagat','s|val habagat',KH,'Ana Reyes',12,['CARE'],'\u2022 Check-in call',false,'Contact','Closed'),
+    mk('e5','Rey Dizon','r|rey dizon|real men in christ (remix)',RM,'Paolo Cruz',4,['DEPLOY'],'\u2022 Launched him with prayer',false,'Leader','Open'),
   ];
-  app.roster = ['Ana Reyes','Angielyn Landero','Gerald Banila','Mark Santos'];
-  app.plan = null; app.visits = app.visits || 0; app.seeded = true;
+  app.roster = ['Ana Reyes','Angielyn Landero','Gerald Banila','Mark Santos','Paolo Cruz'];
+  app.plans = {}; app.seeded = true;
 }
-function appMockState(app){
+function mockEntryOut(e, M){
+  const detailsOk = !e.confidential || M.isStaff, mine = e.ownerKey === M.key;
+  return { entryId:e.entryId, loggedAt:e.loggedAt, helper:e.helper, personHelped:e.personHelped, activityDate:e.activityDate, helpTypes:e.helpTypes,
+    topic: detailsOk ? e.topic : '', summary: detailsOk ? e.summary : '', followThrough: detailsOk ? e.followThrough : '', followUpDate: detailsOk ? e.followUpDate : '',
+    status:e.status, confidential:e.confidential, detailsHidden:!detailsOk, personStatus:e.personStatus, community:e.community, mine:mine,
+    canEdit: detailsOk && (M.isAdmin || mine), canDelete: M.isAdmin || mine };
+}
+function appMockState(app, M){
   mockSeed(app);
-  const iso = new Date().toISOString().slice(0,10);
-  let plan = null;
-  if (app.plan) plan = { id:'p1', created:app.plan.created, people: app.plan.people.map(p => ({ person:p.person, note:p.note,
-    done: app.entries.some(e => normName(e.personHelped) === normName(p.person) && e.activityDate >= app.plan.created.slice(0,10)) })) };
-  return { helpTypes:['Mentoring','Coaching','Counseling','Discipling','Spiritual Direction','Other'], statusOptions:['Open','Follow-up Scheduled','Closed'],
-    personStatusOptions:['Contact','Convert','Worker','Leader','Multiplier'], todayIso:iso, roster:app.roster,
-    entries: app.entries.slice().sort((a,b) => a.activityDate < b.activityDate ? 1 : -1), plan,
-    verse: MOCK_VERSES[Math.max(0, app.visits - 1) % MOCK_VERSES.length] };
+  const vis = app.entries.filter(e => M.seesAll || e.ownerKey === M.key || (M.isStaff && M.communities.indexOf(e.community) > -1))
+    .map(e => mockEntryOut(e, M)).sort((a,b) => a.activityDate < b.activityDate ? 1 : -1);
+  const p = app.plans[M.key];
+  const plan = p ? { id:'p1', created:p.created, people:p.people.map(x => ({ person:x.person, note:x.note,
+    done: app.entries.some(e => e.ownerKey === M.key && normName(e.personHelped) === normName(x.person) && e.activityDate >= p.created.slice(0,10)) })) } : null;
+  const n = ((app.visitsBy || {})[M.key] || 1) - 1;
+  return { personStatusOptions:['Contact','Convert','Worker','Leader','Multiplier'], todayIso:new Date().toISOString().slice(0,10),
+    roster:app.roster, entries:vis, plan:plan, verse:MOCK_VERSES[n % MOCK_VERSES.length] };
 }
-function appMock(b, app){
+function appMock(b, app, M){
   mockSeed(app);
   if (b.action === 'saveEntry') {
-    const e = { entryId:b.entryId || Math.random().toString(36).slice(2,10), loggedAt:new Date().toISOString(), helper:b.helper, personHelped:b.personHelped, activityDate:b.activityDate,
-      helpTypes:b.helpTypes, topic:b.topic, summary:b.summary, followThrough:b.followThrough, followUpDate:b.followUpDate, status:b.status, confidential:!!b.confidential, personStatus:b.personStatus, mine:true };
-    const i = app.entries.findIndex(x => x.entryId === e.entryId);
-    if (i > -1) app.entries[i] = e; else app.entries.push(e);
+    const community = M.isStaff ? b.community : M.community;
+    const base = { helper:b.helper, personHelped:b.personHelped, activityDate:b.activityDate, helpTypes:b.helpTypes, topic:b.topic, summary:b.summary,
+      followThrough:b.followThrough, followUpDate:b.followUpDate, status:b.status === 'Closed' ? 'Closed' : 'Open', confidential:!!b.confidential, personStatus:b.personStatus, community:community };
+    if (b.entryId) {
+      const i = app.entries.findIndex(x => x.entryId === b.entryId);
+      if (i < 0) return { ok:false, error:'not_found', message:'That report was not found.' };
+      if (!mockEntryOut(app.entries[i], M).canEdit) return { ok:false, error:'auth', message:'You are not able to change that report.' };
+      app.entries[i] = Object.assign({}, app.entries[i], base);
+    } else app.entries.push(Object.assign({ entryId:Math.random().toString(36).slice(2,10), loggedAt:new Date().toISOString(), ownerKey:M.key }, base));
     return { ok:true, stateChanged:true };
   }
-  if (b.action === 'deleteEntry') { app.entries = app.entries.filter(x => x.entryId !== b.entryId); return { ok:true, stateChanged:true }; }
-  if (b.action === 'savePlan') { app.plan = { created:new Date().toISOString().slice(0,19), people:b.people }; return { ok:true, stateChanged:true }; }
+  if (b.action === 'deleteEntry') {
+    const e = app.entries.filter(x => x.entryId === b.entryId)[0];
+    if (!e || !mockEntryOut(e, M).canDelete) return { ok:false, error:'auth', message:'You are not able to delete that report.' };
+    app.entries = app.entries.filter(x => x.entryId !== b.entryId); return { ok:true, stateChanged:true };
+  }
+  if (b.action === 'savePlan') { app.plans[M.key] = { created:new Date().toISOString().slice(0,19), people:b.people }; return { ok:true, stateChanged:true }; }
 }
 
 boot();
