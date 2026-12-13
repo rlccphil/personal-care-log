@@ -182,6 +182,11 @@ details.entry[open]{border-color:var(--leaf)}
 .bar>span{display:block;height:100%;background:var(--leaf);border-radius:999px}
 
 .who-q{margin:0 0 12px;font-weight:600;color:var(--forest-deep)}
+.yn{display:flex;gap:10px;margin:0 0 6px}
+.yn .btn{min-width:96px}
+.grp{display:flex;align-items:baseline;gap:8px;margin:24px 0 10px;padding-top:6px;border-top:2px solid var(--sage-200)}
+.grp:first-child{border-top:0;margin-top:4px}
+.badge.good{background:#dcefd9;color:var(--forest-deep)}
 .auth-tabs.three{grid-template-columns:1fr 1fr 1fr}
 .auth-tabs.three button{padding:10px 4px;font-size:14.5px}
 .ro{padding:11px 13px;border:1.5px solid var(--sage-200);border-radius:10px;background:var(--sage-100);font-size:16px}
@@ -310,7 +315,7 @@ async function doEnter(role, f){
   if (r.ok) {
     setSession(role === 'reporter' ? { role, name:r.member.name, email:r.member.email, community:r.member.community } : { role, email:r.member.email, passcode:f.passcode });
     S.data = r; S.verse = r.verse || null; S.view = 'app'; S.tab = APP_TABS[0].k;
-    S.draft = null; S.planRows = null; S.editPlan = false; S.f = null;
+    S.draft = null; S.planRows = null; S.editPlan = false; S.f = null; S.careAnswer = ''; S.careForm = null; S.careAgain = false;
   } else { S.err = r.message || 'Something went wrong. Please try again.'; S.form.passcode = ''; }
   render(); window.scrollTo(0,0);
 }
@@ -327,7 +332,7 @@ async function setOptIn(on){
   toast(r.ok ? (on ? 'Emails are on' : 'Emails are off') : 'Could not save that setting');
 }
 function logout(){
-  clearSession(); S.data = null; S.verse = null; S.draft = null; S.planRows = null; S.editPlan = false; S.f = null;
+  clearSession(); S.data = null; S.verse = null; S.draft = null; S.planRows = null; S.editPlan = false; S.f = null; S.careAnswer = ''; S.careForm = null; S.careAgain = false;
   S.view = 'welcome'; S.err = ''; S.info = ''; S.form = { name:'', email:'', community:'', passcode:'' }; render(); window.scrollTo(0,0); loadConfig();
 }
 function openCourse(side){
@@ -501,7 +506,7 @@ function mock(b){
     if (b.action === 'setPrefs') { db.opt = !!b.emailOptIn; save(); return res({ ok:true }); }
     const r = appMock(b, db.app, M);
     save();
-    res(r === undefined ? { ok:false, error:'unknown_action' } : (r.ok && r.stateChanged ? state() : r));
+    res(r === undefined ? { ok:false, error:'unknown_action' } : (r.ok && r.stateChanged ? Object.assign(state(), r.notified !== undefined ? { notified:r.notified } : {}) : r));
   }, 120));
 }
 
@@ -669,11 +674,65 @@ function reminderHTML(){
     <div class="row-b" style="margin-top:12px"><button class="btn btn-primary btn-sm" data-act="reportFor" data-v="${esc(open[0].person)}">Report now</button></div></div>`;
 }
 
+/* ---------- "Have you received care recently?" ---------- */
+function careDraft(){
+  if (!S.careForm) {
+    const m = S.data.member;
+    S.careForm = { caredBy:'', careDate:today(), summary:'', confidential:false, community: isLead(m) ? (m.communities.length === 1 ? m.communities[0] : '') : m.community };
+  }
+  return S.careForm;
+}
+function communityPick(m, val){
+  if (!isLead(m)) return '';
+  const list = (m.seesAll || !m.communities.length) ? (S.data.communities || []) : m.communities;
+  return `<label class="f">Your community<select name="community" required>${opts(list, val, 'Select your community\u2026')}</select></label>`;
+}
+function captureCare(f){
+  const x = f.elements, C = careDraft();
+  ['caredBy','careDate','summary','community'].forEach(n => { if (x[n]) C[n] = x[n].value; });
+  if (x.confidential) C.confidential = x.confidential.checked;
+}
+function careCheckHTML(){
+  const d = S.data, m = d.member;
+  const mine = (d.checks || []).filter(c => c.mine).sort((a,b) => a.loggedAt < b.loggedAt ? 1 : -1);
+  const last = mine[0];
+  const head = `<h2 class="sec" style="margin-top:8px">Have you received care recently?</h2>`;
+  if (last && !S.careAgain && (dayNum(today()) - dayNum(last.loggedAt.slice(0,10))) < 7) {
+    const when = fmtDate(last.loggedAt.slice(0,10));
+    const msg = last.received === 'yes'
+      ? `You told us on ${when} that ${last.caredBy} cared for you. Thank you for sharing.`
+      : (last.notified > 0 ? `You told us on ${when} that you have not received care recently. We have let the leaders of your community know, so someone can reach out to you.`
+                           : `You told us on ${when} that you have not received care recently. Thank you for being honest.`);
+    return `${head}<div class="ok-box"><p style="margin:0">${esc(msg)}</p><div class="row-b" style="margin-top:12px"><button class="btn btn-ghost btn-sm" data-act="careAgain">Answer again</button></div></div>`;
+  }
+  const ans = S.careAnswer || '', C = careDraft();
+  let body = `<p class="sec-sub">Care can be a check-in, a conversation, a visit, a prayer, or a meal.</p>
+    <div class="yn"><button class="btn ${ans === 'yes' ? 'btn-primary' : 'btn-ghost'}" aria-pressed="${ans === 'yes'}" data-act="careYes">Yes</button>
+    <button class="btn ${ans === 'no' ? 'btn-primary' : 'btn-ghost'}" aria-pressed="${ans === 'no'}" data-act="careNo">No</button></div>`;
+  if (ans === 'yes') body += `<form class="card stack" data-form="care-yes" novalidate style="margin-top:14px">
+      ${communityPick(m, C.community)}
+      <label class="f">Who cared for you?<input name="caredBy" list="rosterList" value="${esc(C.caredBy)}" autocomplete="off" placeholder="Type or choose a name"></label>
+      <label class="f">When?<input name="careDate" type="date" value="${esc(C.careDate)}" max="${esc(today())}"></label>
+      <label class="f">Summary of what happened
+        <span class="p-note" style="display:block;margin:2px 0 6px">Just the highlights or bullet points.</span>
+        <textarea name="summary" rows="3" placeholder="\u2022 What we talked about\\n\u2022 How it helped">${esc(C.summary)}</textarea></label>
+      <label class="toggle"><input type="checkbox" name="confidential" ${C.confidential ? 'checked' : ''}><span><strong>Keep this confidential</strong><br><span class="p-note">Only pastoral staff will be able to read the summary.</span></span></label>
+      <div class="row-b"><button class="btn btn-primary">Save my answer</button><button type="button" class="btn btn-ghost" data-act="careCancel">Cancel</button></div>
+    </form>`;
+  if (ans === 'no') body += `<form class="card stack" data-form="care-no" novalidate style="margin-top:14px">
+      <p style="margin:0">Thank you for being honest. We will gently let the leaders of your community know, so that someone can reach out to you.</p>
+      ${communityPick(m, C.community)}
+      <div class="row-b"><button class="btn btn-primary">Send</button><button type="button" class="btn btn-ghost" data-act="careCancel">Cancel</button></div>
+    </form>`;
+  return head + body;
+}
+
 function homeHTML(){
   const d = S.data, m = d.member, mine = (d.entries || []).filter(e => e.mine), v = S.verse;
   return `<h1 class="h1">${greeting()}, ${esc(first(m.name))}.</h1>
     ${v ? `<figure class="verse"><blockquote>\u201c${esc(v.text)}\u201d</blockquote><figcaption>${esc(v.ref)} \u00b7 paraphrased</figcaption></figure>` : ''}
     ${reminderHTML()}
+    ${careCheckHTML()}
     ${isLead(m) ? recentHTML(mine) : ''}
     ${planHTML()}
     ${rosterList()}`;
@@ -769,38 +828,82 @@ function captureDraft(f){
 }
 
 /* ---------- LOG ---------- */
-const emptyFilter = () => ({ person:'', helper:'', community:'', type:'', status:'', stage:'', from:'', to:'' });
+const emptyFilter = () => ({ person:'', helper:'', community:'', kind:'', type:'', status:'', stage:'', from:'', to:'' });
 const F = () => S.f || (S.f = emptyFilter());
 function filtered(){
   const f = F(), p = normName(f.person), h = normName(f.helper);
+  if (f.kind && f.kind !== 'given') return [];
   return ((S.data && S.data.entries) || []).filter(e =>
     (!p || normName(e.personHelped).indexOf(p) > -1) && (!h || normName(e.helper).indexOf(h) > -1) &&
     (!f.community || e.community === f.community) &&
     (!f.type || e.helpTypes.indexOf(f.type) > -1) && (!f.status || e.status === f.status) && (!f.stage || e.personStatus === f.stage) &&
     (!f.from || e.activityDate >= f.from) && (!f.to || e.activityDate <= f.to));
 }
+function filteredChecks(){
+  const f = F(), p = normName(f.person), h = normName(f.helper);
+  if (f.type || f.status || f.stage || f.kind === 'given') return [];
+  return ((S.data && S.data.checks) || []).filter(c => {
+    const day = c.loggedAt.slice(0,10);
+    return (!p || normName(c.name).indexOf(p) > -1) && (!h || normName(c.caredBy).indexOf(h) > -1) && (!f.community || c.community === f.community) &&
+      (!f.from || day >= f.from) && (!f.to || day <= f.to) && (f.kind !== 'received' || c.received === 'yes') && (f.kind !== 'none' || c.received === 'no');
+  });
+}
 function uniq(a){ return a.filter((x,i) => x && a.indexOf(x) === i); }
+const NO_COMMUNITY = 'No community recorded';
+function groupByCommunity(items){
+  const order = (S.data.communities || []), groups = {};
+  items.forEach(it => { const k = it.community || ''; (groups[k] = groups[k] || []).push(it); });
+  const keys = Object.keys(groups).sort((a,b) => {
+    const ia = a ? order.indexOf(a) : 9999, ib = b ? order.indexOf(b) : 9999;
+    const ra = ia < 0 ? 5000 : ia, rb = ib < 0 ? 5000 : ib;
+    return ra !== rb ? ra - rb : (a < b ? -1 : 1);
+  });
+  return keys.map(k => ({ name:k || NO_COMMUNITY, items:groups[k].sort((a,b) => a.date < b.date ? 1 : -1) }));
+}
 function logHTML(){
-  const d = S.data, m = d.member, list = filtered(), f = F();
+  const d = S.data, m = d.member, f = F();
+  const reports = filtered(), checks = filteredChecks();
+  const items = reports.map(e => ({ community:e.community, date:e.activityDate, html:entryHTML(e) }))
+    .concat(checks.map(c => ({ community:c.community, date:c.loggedAt.slice(0,10), html:checkHTML(c) })));
+  const groups = groupByCommunity(items);
   const typeList = uniq(HELP_TYPES.map(t => t.name).concat([].concat.apply([], (d.entries || []).map(e => e.helpTypes))));
   const statusList = uniq(['Open','Closed'].concat((d.entries || []).map(e => e.status)));
   const showComm = isLead(m) && (m.seesAll || m.communities.length > 1);
-  const lead = !isLead(m) ? 'These are your own reports. Pastoral staff can read the details of confidential ones.'
-    : (m.seesAll ? 'Reports from every community.' : (m.communities.length ? 'Reports from your communities: ' + m.communities.join(', ') + '.' : 'You have not been given a community yet. You will see your own reports.'));
+  const lead = !isLead(m) ? 'These are your own reports and answers. Pastoral staff can read the details of confidential ones.'
+    : (m.seesAll ? 'Everything from every community, grouped by community.' : (m.communities.length ? 'Everything from your communities, grouped by community: ' + m.communities.join(', ') + '.' : 'You have not been given a community yet. You will see your own entries.'));
   return `<h1 class="h1">Log</h1>
     <p class="lead2">${esc(lead)}</p>
     <form class="filters card" data-form="filter" novalidate>
       <input name="person" placeholder="Person helped" value="${esc(f.person)}" aria-label="Person helped" autocomplete="off">
       ${isLead(m) ? `<input name="helper" placeholder="Helper" value="${esc(f.helper)}" aria-label="Helper" autocomplete="off">` : ''}
       ${showComm ? `<select name="community" aria-label="Community">${opts(m.seesAll ? (d.communities || []) : m.communities, f.community, 'Any community')}</select>` : ''}
+      <select name="kind" aria-label="Kind of entry"><option value="">Everything</option>
+        <option value="given" ${f.kind === 'given' ? 'selected' : ''}>Care given (reports)</option>
+        <option value="received" ${f.kind === 'received' ? 'selected' : ''}>Care received (answered Yes)</option>
+        <option value="none" ${f.kind === 'none' ? 'selected' : ''}>No care received recently (answered No)</option></select>
       <div class="two"><select name="type" aria-label="Type of help">${opts(typeList, f.type, 'Any type')}</select>
         <select name="stage" aria-label="Status">${opts(d.personStatusOptions || [], f.stage, 'Any status (stage)')}</select></div>
       <select name="status" aria-label="Follow-up status">${opts(statusList, f.status, 'Any follow-up status')}</select>
       <div class="two"><input name="from" type="date" value="${esc(f.from)}" aria-label="From date"><input name="to" type="date" value="${esc(f.to)}" aria-label="To date"></div>
       <div class="row-b"><button class="btn btn-primary btn-sm">Search</button><button type="button" class="btn btn-ghost btn-sm" data-act="clearFilter">Clear</button></div>
     </form>
-    <p class="hint" style="margin:0 0 10px">${list.length} ${list.length === 1 ? 'report' : 'reports'}</p>
-    ${list.length ? `<div class="stack">${list.map(entryHTML).join('')}</div>` : `<div class="empty">No reports match. Try clearing the filters, or record a new report.</div>`}`;
+    <p class="hint" style="margin:0 0 6px">${items.length} ${items.length === 1 ? 'entry' : 'entries'}</p>
+    ${groups.length ? groups.map(g => `<section><h2 class="sec grp">${esc(g.name)} <span class="p-note">\u00b7 ${g.items.length}</span></h2><div class="stack">${g.items.map(i => i.html).join('')}</div></section>`).join('')
+      : `<div class="empty">Nothing matches. Try clearing the filters, or record a new report.</div>`}`;
+}
+function checkHTML(c){
+  const m = S.data.member;
+  const row = (k, v) => v ? `<div class="k">${k}</div><p>${esc(v)}</p>` : '';
+  const yes = c.received === 'yes';
+  return `<details class="entry"><summary>
+      <div class="who"><div class="nm">${yes ? `${esc(c.name)} \u2190 ${esc(c.caredBy)}` : `${esc(c.name)} has not received care recently`}</div><span class="p-note" style="white-space:nowrap">${esc(fmtDate(c.loggedAt.slice(0,10)))}</span></div>
+      <div class="badges">${isLead(m) && c.community ? badge(c.community) : ''}${badge(yes ? 'Care received' : 'No care recently', yes ? 'good' : 'warn')}${c.confidential ? badge('Confidential','lock') : ''}</div>
+    </summary>
+    <div class="ebody">${yes
+        ? `${row('Cared for by', c.caredBy)}${row('When', fmtDate(c.careDate))}${c.detailsHidden ? `<p class="p-note">Confidential. Only pastoral staff can view the summary.</p>` : row('Summary', c.summary)}`
+        : `${isLead(m) && c.email ? row('Contact', c.email) : ''}${c.notified > 0 ? `<p class="p-note">${c.notified} ${c.notified === 1 ? 'leader was' : 'leaders were'} emailed.</p>` : ''}`}
+      ${c.canDelete ? `<div class="row-b" style="margin-top:14px"><button class="btn btn-ghost btn-sm" style="color:var(--danger);box-shadow:inset 0 0 0 2px var(--danger)" data-act="deleteCheck" data-id="${esc(c.checkId)}">Delete</button></div>` : ''}
+    </div></details>`;
 }
 function entryHTML(e){
   const m = S.data.member;
@@ -844,6 +947,7 @@ function statsHTML(){
 /* ---------- events ---------- */
 $app.addEventListener('input', e => {
   const f = e.target.closest('form[data-form=entry]'); if (f) captureDraft(f);
+  const cf = e.target.closest('form[data-form=care-yes], form[data-form=care-no]'); if (cf) captureCare(cf);
   if (e.target.closest('.prow')) S.planRows = readPlanRows($app);
 });
 
@@ -867,14 +971,42 @@ async function appClick(act, el){
     if (r.ok) { toast('Report deleted'); render(); } else toast(r.message || 'Could not delete that.');
   }
   else if (act === 'clearFilter') { S.f = emptyFilter(); render(); }
+  else if (act === 'careYes' || act === 'careNo') { const c = document.querySelector('form[data-form=care-yes], form[data-form=care-no]'); if (c) captureCare(c); S.careAnswer = act === 'careYes' ? 'yes' : 'no'; render(); }
+  else if (act === 'careCancel') { S.careAnswer = ''; S.careForm = null; render(); }
+  else if (act === 'careAgain') { S.careAgain = true; S.careAnswer = ''; S.careForm = null; render(); }
+  else if (act === 'deleteCheck') {
+    if (!window.confirm('Delete this answer? This cannot be undone.')) return;
+    const r = await call('deleteCheck', { checkId:id });
+    if (r.ok) { toast('Deleted'); render(); } else toast(r.message || 'Could not delete that.');
+  }
 }
 
 async function appSubmit(f){
   const t = f.dataset.form, btn = f.querySelector('button:not([type=button])');
   if (t === 'filter') {
     const x = f.elements, g = n => x[n] ? x[n].value : '';
-    S.f = { person:g('person'), helper:g('helper'), community:g('community'), type:g('type'), status:g('status'), stage:g('stage'), from:g('from'), to:g('to') };
+    S.f = { person:g('person'), helper:g('helper'), community:g('community'), kind:g('kind'), type:g('type'), status:g('status'), stage:g('stage'), from:g('from'), to:g('to') };
     return render();
+  }
+  if (t === 'care-yes' || t === 'care-no') {
+    captureCare(f);
+    const C = careDraft(), m = S.data.member, yes = t === 'care-yes';
+    if (isLead(m) && !C.community) return toast('Please choose your community.');
+    const payload = { received: yes ? 'yes' : 'no', community: C.community };
+    if (yes) {
+      if (!C.caredBy.trim()) return toast('Please tell us who cared for you.');
+      if (!C.careDate) return toast('Please choose when it happened.');
+      if (!C.summary.trim()) return toast('Please add a short summary.');
+      Object.assign(payload, { caredBy:C.caredBy, careDate:C.careDate, summary:C.summary, confidential:C.confidential });
+    }
+    if (btn) btn.disabled = true;
+    const r = await call('saveCheck', payload);
+    if (r.ok) {
+      S.careAnswer = ''; S.careForm = null; S.careAgain = false;
+      toast(yes ? 'Thank you. Your answer is saved.' : (r.notified > 0 ? 'Thank you. We have let your community leaders know.' : 'Thank you for letting us know.'));
+      render();
+    } else { if (btn) btn.disabled = false; toast(r.message || 'Could not save that. Please try again.'); }
+    return;
   }
   if (t === 'plan') {
     const people = readPlanRows(f).filter(p => p.person.trim());
@@ -940,6 +1072,13 @@ function mockSeed(app){
     mk('e4','Val Habagat','s|val@example.org',KH,'Ana Reyes',12,['CARE'],'\u2022 Check-in call',false,'Contact','Closed'),
     mk('e5','Rey Dizon','r|rey@example.org',RM,'Paolo Cruz',4,['DEPLOY'],'\u2022 Launched him with prayer',false,'Leader','Open'),
   ];
+  const mc = (id, name, key, community, received, caredBy, n, summary, conf, notified) => ({ checkId:id, loggedAt:iso(n) + 'T09:00:00', name:name, ownerKey:key, email:key.split('|')[1] || '', community:community,
+    received:received, caredBy:caredBy, careDate:iso(n + 1), summary:summary, confidential:conf, notified:notified });
+  app.checks = [
+    mc('c1','Maria Cruz','r|maria@example.org',KH,'yes','Val Habagat',10,'\u2022 Coffee and prayer',false,0),
+    mc('c2','Ben Reyes','r|ben@example.org',SR,'no','',3,'',false,1),
+    mc('c3','Ana Reyes','r|ana@example.org',KH,'yes','Lea Santos',5,'Private conversation.',true,0),
+  ];
   app.roster = ['Ana Reyes','Angielyn Landero','Gerald Banila','Mark Santos','Paolo Cruz'];
   app.plans = {}; app.seeded = true;
 }
@@ -950,6 +1089,11 @@ function mockEntryOut(e, M){
     status:e.status, confidential:e.confidential, detailsHidden:!detailsOk, personStatus:e.personStatus, community:e.community, mine:mine,
     canEdit: detailsOk && (M.isAdmin || mine), canDelete: M.isAdmin || mine };
 }
+function mockCheckOut(c, M){
+  const detailsOk = !c.confidential || M.isStaff;
+  return { checkId:c.checkId, loggedAt:c.loggedAt, name:c.name, email:isLead(M) ? c.email : '', community:c.community, received:c.received, caredBy:c.caredBy, careDate:c.careDate,
+    summary: detailsOk ? c.summary : '', confidential:c.confidential, detailsHidden:!detailsOk, notified:c.notified, mine:c.ownerKey === M.key, canDelete: M.isAdmin || c.ownerKey === M.key };
+}
 function appMockState(app, M){
   mockSeed(app);
   const vis = app.entries.filter(e => M.seesAll || e.ownerKey === M.key || (isLead(M) && M.communities.indexOf(e.community) > -1))
@@ -959,7 +1103,8 @@ function appMockState(app, M){
     done: app.entries.some(e => e.ownerKey === M.key && normName(e.personHelped) === normName(x.person) && e.activityDate >= p.created.slice(0,10)) })) } : null;
   const n = ((app.visitsBy || {})[M.key] || 1) - 1;
   return { personStatusOptions:['Contact','Convert','Worker','Leader','Multiplier'], todayIso:new Date().toISOString().slice(0,10),
-    roster:app.roster, entries:vis, plan:plan, verse:MOCK_VERSES[n % MOCK_VERSES.length] };
+    roster:app.roster, entries:vis, plan:plan,
+    checks: app.checks.filter(c => M.seesAll || c.ownerKey === M.key || (isLead(M) && M.communities.indexOf(c.community) > -1)).map(c => mockCheckOut(c, M)).sort((a,b) => a.loggedAt < b.loggedAt ? 1 : -1), verse:MOCK_VERSES[n % MOCK_VERSES.length] };
 }
 function appMock(b, app, M){
   mockSeed(app);
@@ -974,6 +1119,19 @@ function appMock(b, app, M){
       app.entries[i] = Object.assign({}, app.entries[i], base);
     } else app.entries.push(Object.assign({ entryId:Math.random().toString(36).slice(2,10), loggedAt:new Date().toISOString(), ownerKey:M.key }, base));
     return { ok:true, stateChanged:true };
+  }
+  if (b.action === 'saveCheck') {
+    const community = isLead(M) ? b.community : M.community;
+    if (b.received === 'yes' && (!b.caredBy || !b.careDate || !b.summary)) return { ok:false, error:'invalid', message:'Please fill in every question.' };
+    const n = b.received === 'no' ? 2 : 0;
+    app.checks.push({ checkId:Math.random().toString(36).slice(2,10), loggedAt:new Date().toISOString().slice(0,19), name:M.name, ownerKey:M.key, email:M.email, community:community,
+      received:b.received, caredBy:b.caredBy || '', careDate:b.careDate || '', summary:b.summary || '', confidential:!!b.confidential, notified:n });
+    return { ok:true, stateChanged:true, notified:n };
+  }
+  if (b.action === 'deleteCheck') {
+    const c = app.checks.filter(x => x.checkId === b.checkId)[0];
+    if (!c || !(M.isAdmin || c.ownerKey === M.key)) return { ok:false, error:'auth', message:'You are not able to delete that.' };
+    app.checks = app.checks.filter(x => x.checkId !== b.checkId); return { ok:true, stateChanged:true };
   }
   if (b.action === 'deleteEntry') {
     const e = app.entries.filter(x => x.entryId === b.entryId)[0];
