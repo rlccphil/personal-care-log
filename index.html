@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Personal Care Log | RLCC</title>
-<meta name="description" content="Record the people you care for, plan who you will care for next week, and stay encouraged as you shepherd others.">
+<meta name="description" content="For everyone in our Care for One Another Ministry. Record the care you have received and the care you have given, and plan who you will care for next.">
 <meta name="theme-color" content="#365233">
 
 <!-- Social sharing -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Real Life Christian Communities">
 <meta property="og:title" content="Personal Care Log">
-<meta property="og:description" content="Record the people you care for, plan who you will care for next week, and stay encouraged as you shepherd others.">
+<meta property="og:description" content="For everyone in our Care for One Another Ministry. Record the care you have received and the care you have given, and plan who you will care for next.">
 <meta property="og:url" content="https://rlccphil.github.io/personal-care-log/">
 <meta property="og:image" content="https://rlccphil.github.io/personal-care-log/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -19,7 +19,7 @@
 <meta property="og:image:alt" content="Real Life Christian Communities: Personal Care Log">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Personal Care Log">
-<meta name="twitter:description" content="Record the people you care for, plan who you will care for next week, and stay encouraged as you shepherd others.">
+<meta name="twitter:description" content="For everyone in our Care for One Another Ministry. Record the care you have received and the care you have given, and plan who you will care for next.">
 <meta name="twitter:image" content="https://rlccphil.github.io/personal-care-log/og-image.png">
 
 <!-- PWA -->
@@ -369,6 +369,7 @@ function welcomeHTML(){
       <h1 id="t">${esc(WELCOME.headline)}</h1>
       <p class="lead">${esc(WELCOME.lead)}</p>
       ${WELCOME.points.length ? `<ul class="points">${WELCOME.points.map(p=>`<li><span class="tick">${IC.check}</span><span>${esc(p)}</span></li>`).join('')}</ul>` : ''}
+      ${WELCOME.verse ? `<figure class="verse" style="margin:22px 0 0"><blockquote>\u201c${esc(WELCOME.verse.text)}\u201d</blockquote><figcaption>${esc(WELCOME.verse.ref)} \u00b7 paraphrased</figcaption></figure>` : ''}
       ${HAS_COURSE ? `<button class="btn btn-ghost" data-act="course">Take the course alongside the app</button>` : ''}
     </section>
     <section class="auth card" aria-label="Get started">
@@ -519,14 +520,15 @@ Object.assign(IC, {
 });
 
 const WELCOME = {
-  kicker: 'For everyone who shepherds others',
+  kicker: 'Care for One Another Ministry',
   headline: 'Personal Care Log',
-  lead: 'Keep a simple record of the people you mentor, coach, counsel, and disciple, and plan who you will care for next.',
+  lead: 'This is for everyone who wants to be a part of our Care for One Another Ministry. Keep a simple record of the care you have received from others and the care you have given to others.',
   points: [
-    'Record each time you give care, with the follow-through you want to remember',
-    'Plan who you will care for in the coming week',
-    'Receive an encouraging Scripture every time you open the app, and a gentle reminder after a week',
+    'Record how you have received care from someone',
+    'Record how you have cared for others, with the follow-through you want to remember',
+    'Plan who you will care for in the coming week, and receive an encouraging Scripture each time you open the app, with a gentle reminder after a week',
   ],
+  verse: { text: 'Love one another as Christ has loved you. This is how everyone will know that you are his disciples.', ref: 'John 13:34-35' },
   reporterNote: 'No passcode needed. We use your email to send a friendly reminder about your weekly plan.',
   leaderNote: 'Your email must be on the leaders list. If you do not have your passcode yet, tap the link below.',
 };

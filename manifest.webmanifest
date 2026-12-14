@@ -1,7 +1,7 @@
 {
   "name": "Personal Care Log",
   "short_name": "Care Log",
-  "description": "Record the people you care for, plan who you will care for next week, and stay encouraged as you shepherd others.",
+  "description": "For everyone in our Care for One Another Ministry. Record the care you have received and the care you have given, and plan who you will care for next.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
