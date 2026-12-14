@@ -219,6 +219,22 @@ details.steps li strong{color:var(--forest)}
      It floats over the app so people can write to Pastor Bong.
      ============================================================ -->
 
+<!--Start of Tawk.to Script-->
+<script type="text/javascript">
+var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();
+/* keeps the chat bubble above the bottom menu on phones */
+Tawk_API.customStyle = { visibility: { desktop: { position: 'br', xOffset: 20, yOffset: 20 }, mobile: { position: 'br', xOffset: 10, yOffset: 84 } } };
+(function(){
+var s1=document.createElement("script"),s0=document.getElementsByTagName("script")[0];
+s1.async=true;
+s1.src='https://embed.tawk.to/6342e32837898912e96daad6/1geukemb0';
+s1.charset='UTF-8';
+s1.setAttribute('crossorigin','*');
+s0.parentNode.insertBefore(s1,s0);
+})();
+</script>
+<!--End of Tawk.to Script-->
+
 <!-- ================= END CHATBOT ================= -->
 
 <script>
@@ -322,7 +338,7 @@ async function doEnter(role, f){
 async function sendCode(email){
   if (!email) { S.err = 'Type your email first, then ask for your passcode.'; S.info = ''; return render(); }
   S.form.email = email; S.err = ''; S.info = 'Sending…'; render();
-  const r = await api('sendCode', { email });
+  const r = await api('sendCode', { email, role:S.authTab });
   if (r.ok) { S.info = r.message; S.err = ''; } else { S.info = ''; S.err = r.message || 'Could not send the passcode. Please try again.'; }
   render();
 }
